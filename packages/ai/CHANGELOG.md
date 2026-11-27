@@ -33,6 +33,12 @@
 ### Changed
 
 - `xai-tts` now sends `speed`, accepts `pcm` output, and allows xAI's current 60,000-character input (was 15,000) ([#19184](https://github.com/can1357/oh-my-pi/pull/19184) by [@Xytronix](https://github.com/Xytronix))
+- Explicit OpenAI prompt caching (`promptCache: { mode: "explicit" }`) now marks the leading instructions, every user message, and each run of tool outputs, so each request reads the prefix the previous one wrote; the `breakpoint` value `latest-stable-message` is renamed `message-boundaries`, and nested gateway markers are rejected ([#12880](https://github.com/can1357/oh-my-pi/pull/12880) by [@ZenAlexa](https://github.com/ZenAlexa)).
+- Expanded xAI text-to-speech support with configurable playback speed, PCM output, and inputs up to 60,000 characters.
+- Devin sessions now automatically switch to another stored login when the active login has exhausted its weekly quota and has no on-demand balance.
+- The tool-call loop guard now also detects consecutive tool calls whose arguments drift only in numbers, such as `echo merge-live-3` after `echo merge-live-2`, when the assistant's text repeats. Progress-bearing arguments (`grep`'s `skip`, `offset`, cursor keys) and digits inside path-like tokens of command strings keep their values. Legitimate pagination and sweeps over distinct files are not interrupted ([#13426](https://github.com/can1357/oh-my-pi/pull/13426) by [@nick-maderight](https://github.com/nick-maderight))
+- GitHub Copilot requests on token-billed (AI credit) accounts no longer record a premium-request estimate (`usage.premiumRequests`); request-billed accounts, and logins whose billing mode is not yet known, keep it. The mode is read at `/login`, refreshed by each Copilot quota fetch, and probed once in the background for older logins and `COPILOT_GITHUB_TOKEN` ([#20667](https://github.com/can1357/oh-my-pi/issues/20667), [#20807](https://github.com/can1357/oh-my-pi/pull/20807) by [@wapenshaw](https://github.com/wapenshaw))
+- GitHub Copilot quota reports label the allowance "AI Credits" (unit `credits`) when GitHub flags the account as usage-billed (`token_based_billing`); request-billed accounts keep "Premium Requests" ([#20667](https://github.com/can1357/oh-my-pi/issues/20667), [#20807](https://github.com/can1357/oh-my-pi/pull/20807) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
