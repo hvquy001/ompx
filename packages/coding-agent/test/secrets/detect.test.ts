@@ -92,6 +92,24 @@ describe("detectSecretsInText", () => {
 		}
 	});
 
+	it("does not treat SQL/JS string concatenation as a ||value|| spoiler", () => {
+		for (const code of [
+			"SELECT 'a'||x||'b' FROM t",
+			'SELECT "a"||col||"b" FROM t',
+			"const s = `a`||x||`b`;",
+			"f(a)||x||(b)",
+			"arr[0]||x||[1]",
+			"'a'||x|| 'b'",
+		]) {
+			expect(detectSecretsInText(code)).toEqual([]);
+		}
+		for (const text of ["the password is ||s3cr3tX9|| ok", "(||s3cr3tX9||)", "[||s3cr3tX9||]"]) {
+			const detected = detectSecretsInText(text);
+			expect(detected).toHaveLength(1);
+			expect(detected[0]).toMatchObject({ value: "s3cr3tX9", kind: "tag" });
+		}
+	});
+
 	it("detects short keyword-assigned passwords and names them after the variable", () => {
 		const cases: Array<[string, string, string]> = [
 			["password: hunter2", "hunter2", "password"],

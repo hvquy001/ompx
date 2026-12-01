@@ -209,8 +209,11 @@ function collectSecretTags(text: string): Array<{ start: number; end: number; va
 		cursor = close.index + close[0].length;
 	}
 	// `||value||` spoiler shorthand: no whitespace inside and not glued to a word
-	// or another `|`, so shell/JS `a || b || c` and `x||y` never qualify.
-	for (const match of text.matchAll(/(?<![|\w])\|\|([^\s|]+)\|\|(?![|\w])/g)) {
+	// or another `|`, so shell/JS `a || b || c` and `x||y` never qualify. A quote
+	// or closing bracket before the opener / an opening quote or bracket after the
+	// closer marks SQL/JS concatenation (`'a'||x||'b'`, `f(a)||x||(b)`), so quoted
+	// spoilers like `"||pw||"` are deliberately not matched.
+	for (const match of text.matchAll(/(?<![|\w'"`)\]])\|\|([^\s|]+)\|\|(?![|\w'"`([])/g)) {
 		tags.push({
 			start: match.index,
 			end: match.index + match[0].length,
