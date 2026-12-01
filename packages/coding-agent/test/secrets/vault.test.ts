@@ -292,4 +292,62 @@ describe("SecretVault", () => {
 			]);
 		});
 	});
+
+	it("does not resurrect an entry another instance removed when a stale instance persists", async () => {
+		await withAgentDir(async agentDir => {
+			vi.spyOn(vaultKeychainRuntime, "platform").mockReturnValue("win32");
+			const seed = await SecretVault.open(agentDir);
+			await seed.set("REMOVED", "removed-secret-value", "user");
+			await seed.set("KEPT", "kept-secret-value", "user");
+			const remover = await SecretVault.open(agentDir);
+			const stale = await SecretVault.open(agentDir);
+
+			expect(await remover.remove("REMOVED")).toBe(true);
+			await stale.set("ADDED", "added-secret-value", "user");
+
+			const expected = { KEPT: "kept-secret-value", ADDED: "added-secret-value" };
+			expect((await SecretVault.open(agentDir)).env()).toEqual(expected);
+			expect(stale.env()).toEqual(expected);
+		});
+	});
+
+	it("keeps both entries when two instances add concurrently", async () => {
+		await withAgentDir(async agentDir => {
+			vi.spyOn(vaultKeychainRuntime, "platform").mockReturnValue("win32");
+			const seed = await SecretVault.open(agentDir);
+			await seed.set("BASE", "base-secret-value", "user");
+			const first = await SecretVault.open(agentDir);
+			const second = await SecretVault.open(agentDir);
+
+			await Promise.all([
+				first.set("FIRST", "first-secret-value", "user"),
+				second.set("SECOND", "second-secret-value", "user"),
+			]);
+
+			expect((await SecretVault.open(agentDir)).env()).toEqual({
+				BASE: "base-secret-value",
+				FIRST: "first-secret-value",
+				SECOND: "second-secret-value",
+			});
+		});
+	});
+
+	it("gives concurrent writers of the same name distinct names instead of overwriting", async () => {
+		await withAgentDir(async agentDir => {
+			vi.spyOn(vaultKeychainRuntime, "platform").mockReturnValue("win32");
+			const seed = await SecretVault.open(agentDir);
+			await seed.set("BASE", "base-secret-value", "user");
+			const first = await SecretVault.open(agentDir);
+			const second = await SecretVault.open(agentDir);
+
+			const names = await Promise.all([
+				first.set("API_KEY", "first-api-value", "user"),
+				second.set("API_KEY", "second-api-value", "user"),
+			]);
+
+			expect([...names].sort()).toEqual(["API_KEY", "API_KEY_2"]);
+			const env = (await SecretVault.open(agentDir)).env();
+			expect(Object.values(env).sort()).toEqual(["base-secret-value", "first-api-value", "second-api-value"]);
+		});
+	});
 });

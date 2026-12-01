@@ -2,6 +2,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { isEnoent, logger } from "@oh-my-pi/pi-utils";
+import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
 import { isImplausibleDetectedSecret } from "./detect";
 import { loadOrCreateVaultKey, type VaultKey, type VaultKeyBackend, VaultKeyRetrievalError } from "./keychain";
 import type { SecretEntry } from "./obfuscator";
@@ -165,6 +166,26 @@ function encryptVault(payload: VaultPayload, key: Buffer): VaultFile {
 	};
 }
 
+function nameOfValue(secrets: Record<string, StoredSecret>, value: string): string | undefined {
+	for (const [name, secret] of Object.entries(secrets)) {
+		if (secret.value === value) return name;
+	}
+	return undefined;
+}
+
+function withoutImplausibleDetected(secrets: Record<string, StoredSecret>): {
+	kept: Record<string, StoredSecret>;
+	pruned: number;
+} {
+	const kept: Record<string, StoredSecret> = {};
+	let pruned = 0;
+	for (const [name, secret] of Object.entries(secrets)) {
+		if (secret.source === "detected" && isImplausibleDetectedSecret(name, secret.value)) pruned++;
+		else kept[name] = secret;
+	}
+	return { kept, pruned };
+}
+
 export class SecretVault implements SecretVaultLike {
 	#agentDir: string;
 	#key: Buffer | undefined;
@@ -271,35 +292,37 @@ export class SecretVault implements SecretVaultLike {
 
 	async set(name: string, value: string, source: VaultSecretSource): Promise<string> {
 		this.#assertWritable();
-		for (const [existingName, secret] of Object.entries(this.#secrets)) {
-			if (secret.value === value) return existingName;
-		}
+		const known = nameOfValue(this.#secrets, value);
+		if (known) return known;
 
-		const baseName = normalizeSecretName(name);
-		let finalName = baseName;
-		let suffix = 2;
-		while (this.#secrets[finalName]) {
-			const suffixText = `_${suffix++}`;
-			finalName = `${baseName.slice(0, 64 - suffixText.length)}${suffixText}`;
-		}
+		// Resolve the name against the file's current contents under the lock so a
+		// concurrent writer's entries are kept and its names are never overwritten.
+		return await this.#update(current => {
+			const existing = nameOfValue(current, value);
+			if (existing) return { result: existing };
 
-		const secrets = {
-			...this.#secrets,
-			[finalName]: { value, source, createdAt: new Date().toISOString() },
-		};
-		await this.#persist(secrets);
-		this.#secrets = secrets;
-		return finalName;
+			const baseName = normalizeSecretName(name);
+			let finalName = baseName;
+			let suffix = 2;
+			while (current[finalName]) {
+				const suffixText = `_${suffix++}`;
+				finalName = `${baseName.slice(0, 64 - suffixText.length)}${suffixText}`;
+			}
+			return {
+				secrets: { ...current, [finalName]: { value, source, createdAt: new Date().toISOString() } },
+				result: finalName,
+			};
+		});
 	}
 
 	async remove(name: string): Promise<boolean> {
 		this.#assertWritable();
 		const normalized = normalizeSecretName(name);
-		if (!this.#secrets[normalized]) return false;
-		const { [normalized]: _, ...secrets } = this.#secrets;
-		await this.#persist(secrets);
-		this.#secrets = secrets;
-		return true;
+		return await this.#update(current => {
+			if (!current[normalized]) return { result: false };
+			const { [normalized]: _, ...secrets } = current;
+			return { secrets, result: true };
+		});
 	}
 
 	env(): Record<string, string> {
@@ -322,17 +345,16 @@ export class SecretVault implements SecretVaultLike {
 	 * A failed rewrite still prunes in memory; the next open retries the write.
 	 */
 	async #pruneImplausibleDetected(): Promise<void> {
-		const kept: Record<string, StoredSecret> = {};
-		let pruned = 0;
-		for (const [name, secret] of Object.entries(this.#secrets)) {
-			if (secret.source === "detected" && isImplausibleDetectedSecret(name, secret.value)) pruned++;
-			else kept[name] = secret;
-		}
-		if (pruned === 0) return;
-		this.#secrets = kept;
+		const local = withoutImplausibleDetected(this.#secrets);
+		if (local.pruned === 0) return;
+		this.#secrets = local.kept;
 		try {
-			await this.#persist(kept);
-			logger.warn("Removed false-positive auto-detected secrets from the vault", { pruned });
+			// Re-prune the file's current contents so a concurrent writer's entries survive.
+			await this.#update(current => {
+				const { kept, pruned } = withoutImplausibleDetected(current);
+				return { secrets: pruned > 0 ? kept : undefined, result: undefined };
+			});
+			logger.warn("Removed false-positive auto-detected secrets from the vault", { pruned: local.pruned });
 		} catch (error) {
 			logger.warn("Failed to rewrite vault after pruning false-positive secrets", { error: String(error) });
 		}
@@ -360,10 +382,43 @@ export class SecretVault implements SecretVaultLike {
 		return this.#keyPromise;
 	}
 
-	async #persist(secrets: Record<string, StoredSecret>): Promise<void> {
-		const key = await this.#ensureKey();
+	/**
+	 * Read-modify-write the vault file under an exclusive cross-process lock.
+	 * `apply` runs against the file's CURRENT contents, not this instance's
+	 * snapshot, so a process opened earlier neither resurrects entries another
+	 * process removed nor drops entries another process added; only this call's
+	 * own change lands. `apply` returns the new map to write, or omits `secrets`
+	 * for a no-op. On success this instance's view is replaced by what the file
+	 * now holds.
+	 */
+	async #update<T>(
+		apply: (current: Record<string, StoredSecret>) => { secrets?: Record<string, StoredSecret>; result: T },
+	): Promise<T> {
 		await fs.mkdir(this.#agentDir, { recursive: true });
 		const vaultPath = path.join(this.#agentDir, VAULT_FILE_NAME);
+		return await withFileLock(vaultPath, async () => {
+			const current = await this.#readCurrent(vaultPath);
+			const { secrets, result } = apply(current);
+			if (secrets) await this.#write(vaultPath, secrets);
+			this.#secrets = secrets ?? current;
+			return result;
+		});
+	}
+
+	/** Decrypt the vault file as it is on disk right now; a missing file is an empty vault. */
+	async #readCurrent(vaultPath: string): Promise<Record<string, StoredSecret>> {
+		let serialized: string;
+		try {
+			serialized = await Bun.file(vaultPath).text();
+		} catch (error) {
+			if (isEnoent(error)) return {};
+			throw error;
+		}
+		return decryptVault(serialized, await this.#ensureKey()).secrets;
+	}
+
+	async #write(vaultPath: string, secrets: Record<string, StoredSecret>): Promise<void> {
+		const key = await this.#ensureKey();
 		const temporaryPath = path.join(this.#agentDir, `.${VAULT_FILE_NAME}.${crypto.randomUUID()}.tmp`);
 		try {
 			await Bun.write(temporaryPath, JSON.stringify(encryptVault({ secrets }, key)));

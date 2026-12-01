@@ -8,6 +8,7 @@
 - Fixed Antigravity CLI requests failing with `429 RESOURCE_EXHAUSTED` on every turn: system prompt and tool-doc lines that Google's endpoint rejects are reworded
 - Fixed `--resume` crashing with "trace unit lies outside script" on sessions where a bash command contained a redacted secret; the command now renders without step replay.
 - Fixed `||x||` spoiler detection masking the middle of SQL/JS string concatenation such as `'a'||x||'b'` or `f(a)||x||(b)`; quoted spoilers like `"||pw||"` are no longer detected.
+- Fixed the secret vault undoing another process's changes: a long-running session no longer re-adds secrets removed with `ompx secrets remove` or drops secrets added elsewhere, because every write now merges into the current vault file under a lock.
 ### Added
 
 - Added `ompx auth-gateway serve --balance even|drain` (default `even`) so the gateway spreads new sessions across OAuth accounts by usage, and an `x-omp-account` request header that pins a request to one OAuth account (`401` when it is unknown or unusable)
