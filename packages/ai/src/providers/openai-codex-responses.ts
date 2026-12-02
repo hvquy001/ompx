@@ -158,6 +158,7 @@ import {
 	pickUnrecordedResponsesToolCalls,
 	populateResponsesUsageFromResponse,
 	promoteResponsesToolUseStopReason,
+	type ResponsesCacheWriteTtlDetails,
 	settleReasoningSummary,
 	type SequentialCutoffSummaryState,
 } from "./openai-shared";
@@ -377,17 +378,11 @@ interface CodexResponseUsage {
 	input_tokens_details?: {
 		cached_tokens?: number;
 		cache_write_tokens?: number;
-		cache_write_tokens_details?: {
-			ttl_30m_tokens?: number;
-			ttl_12h_tokens?: number;
-		};
+		cache_write_tokens_details?: ResponsesCacheWriteTtlDetails;
 		orchestration_input_tokens?: number;
 		orchestration_input_cached_tokens?: number;
 	};
-	cache_write_tokens_details?: {
-		ttl_30m_tokens?: number;
-		ttl_12h_tokens?: number;
-	};
+	cache_write_tokens_details?: ResponsesCacheWriteTtlDetails;
 	output_tokens_details?: {
 		reasoning_tokens?: number;
 		orchestration_output_tokens?: number;
@@ -4292,11 +4287,9 @@ function parseCodexResponseUsage(value: unknown): CodexResponseUsage | undefined
 	return hasUsage ? usage : undefined;
 }
 
-function parseCacheWriteTokensDetails(
-	value: unknown,
-): NonNullable<CodexResponseUsage["cache_write_tokens_details"]> | undefined {
+function parseCacheWriteTokensDetails(value: unknown): ResponsesCacheWriteTtlDetails | undefined {
 	if (!value || typeof value !== "object") return undefined;
-	const details: NonNullable<CodexResponseUsage["cache_write_tokens_details"]> = {};
+	const details: ResponsesCacheWriteTtlDetails = {};
 	let hasDetails = false;
 	if ("ttl_30m_tokens" in value && typeof value.ttl_30m_tokens === "number") {
 		details.ttl_30m_tokens = value.ttl_30m_tokens;
