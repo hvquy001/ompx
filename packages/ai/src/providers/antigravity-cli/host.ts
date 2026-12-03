@@ -40,6 +40,7 @@ import {
 	inputBlocks,
 	type Ledger,
 	lateToolResultPrompt,
+	ledgerEntries,
 	planTurn,
 	replayPrompt,
 	toolResultImagesPrompt,
@@ -705,9 +706,11 @@ export class AgyHost implements ProviderSessionState {
 		this.#pending = pending;
 		step.writer.toolCall({ type: "toolCall", id, name, arguments: args });
 		step.writer.usage(this.#contextTokens);
-		const digest = transcriptDigest([...step.messages, step.writer.output]);
+		const transcript = [...step.messages, step.writer.output];
+		const digest = transcriptDigest(transcript);
+		const entries = ledgerEntries(transcript);
 		step.writer.finish("toolUse", { type: "antigravityCli", conversationId, digest });
-		this.#ledger = { count: step.messages.length + 1, digest, pendingToolCallId: id };
+		this.#ledger = { entries, pendingToolCallId: id };
 		step.done.resolve();
 		return result.promise;
 	}
@@ -787,7 +790,9 @@ export class AgyHost implements ProviderSessionState {
 			return;
 		}
 		writer.usage(this.#contextTokens, response.usage);
-		const digest = transcriptDigest([...step.messages, writer.output]);
+		const transcript = [...step.messages, writer.output];
+		const digest = transcriptDigest(transcript);
+		const entries = ledgerEntries(transcript);
 		let checkpoint: AntigravityCliCheckpoint | undefined;
 		if (response.stopReason === "end_turn") {
 			try {
@@ -802,7 +807,7 @@ export class AgyHost implements ProviderSessionState {
 			digest,
 			checkpoint,
 		});
-		this.#ledger = { count: step.messages.length + 1, digest };
+		this.#ledger = { entries };
 		step.done.resolve();
 	}
 

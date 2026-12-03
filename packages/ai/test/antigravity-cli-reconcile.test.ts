@@ -3,6 +3,7 @@ import {
 	type Ledger,
 	inputBlocks,
 	lateToolResultPrompt,
+	ledgerEntries,
 	planTurn,
 	replayPrompt,
 	toolResultImagesPrompt,
@@ -69,7 +70,7 @@ function recordedTurn(messages: Message[], conversationId: string): Message[] {
 }
 
 function ledgerFor(messages: Message[], pendingToolCallId?: string): Ledger {
-	return { count: messages.length, digest: transcriptDigest(messages), pendingToolCallId };
+	return { entries: ledgerEntries(messages), pendingToolCallId };
 }
 
 describe("planTurn", () => {
@@ -125,6 +126,27 @@ describe("planTurn", () => {
 		];
 
 		expect(planTurn(foreign, undefined)).toEqual({ kind: "fresh", replay: foreign });
+	});
+
+	it("resumes the live conversation after omp prunes a tool result agy already received", () => {
+		const messages = [user("check foo"), assistant("", ["agy_1"]), toolResult("agy_1", "x".repeat(200)), assistant("done")];
+		const ledger = ledgerFor(messages);
+		messages[2] = { ...toolResult("agy_1", "[Uneventful result elided]"), prunedAt: 1 };
+		const next = user("commit and push the changes");
+
+		expect(planTurn([...messages, next], ledger)).toEqual({ kind: "resume", toolResult: undefined, input: [next] });
+	});
+
+	it("reseeds when a tool result changes without being pruned or a pruned result belongs to another call", () => {
+		const turn = () => [user("check foo"), assistant("", ["agy_1"]), toolResult("agy_1", "x".repeat(200)), assistant("done")];
+		const ledger = ledgerFor(turn());
+		const rewritten = turn();
+		rewritten[2] = toolResult("agy_1", "different output");
+		expect(planTurn([...rewritten, user("next")], ledger).kind).toBe("fresh");
+
+		const foreign = turn();
+		foreign[2] = { ...toolResult("agy_2", "[Uneventful result elided]"), prunedAt: 1 };
+		expect(planTurn([...foreign, user("next")], ledger).kind).toBe("fresh");
 	});
 });
 
