@@ -73,7 +73,8 @@ async function runStep(
 		const host = existing instanceof AgyHost ? existing : new AgyHost(directory);
 		if (host !== existing) sessions.set(key, host);
 		// Account rotation or a helper stream must not leave the previous account's
-		// ACP process resident for this session; the host persists its history on disk.
+		// ACP process resident for this session; close() kills the process but keeps
+		// the on-disk history forkable for a later restore.
 		for (const [candidate, state] of sessions) {
 			if (
 				candidate !== key &&
@@ -82,7 +83,7 @@ async function runStep(
 				state instanceof AgyHost
 			) {
 				sessions.delete(candidate);
-				void state.dispose();
+				state.close();
 			}
 		}
 		await host.step(model, context, stepOptions, writer);
@@ -132,7 +133,7 @@ function retireWhenIdle(key: string, entry: RetainedHost): void {
 			retireWhenIdle(key, entry);
 			return;
 		}
-		void entry.host.dispose();
+		entry.host.close();
 		implicitSessions.delete(key);
 	}, IDLE_MS);
 	entry.idle.unref();
