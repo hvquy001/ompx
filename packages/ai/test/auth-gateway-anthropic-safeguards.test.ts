@@ -138,7 +138,7 @@ describe("anthropic provider safeguards", () => {
 });
 
 describe("auth-gateway relays Claude Code auto-mode safeguards", () => {
-	async function callGateway(stream: boolean) {
+	async function callGateway(stream: boolean, { apiKey = "sk-ant-test", safeguards = true } = {}) {
 		let params: Record<string, unknown> | undefined;
 		vi.spyOn(AnthropicMessages.prototype, "create").mockImplementation((request: unknown) => {
 			params = request as Record<string, unknown>;
@@ -153,7 +153,7 @@ describe("auth-gateway relays Claude Code auto-mode safeguards", () => {
 
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "gw-safeguards-"));
 		const storage = await AuthStorage.create(path.join(dir, "auth.db"));
-		storage.keys.setRuntime("anthropic", "sk-ant-test");
+		storage.keys.setRuntime("anthropic", apiKey);
 		const model = anthropicModel("https://api.anthropic.com");
 		const handle = startAuthGateway({
 			bind: "127.0.0.1:0",
@@ -175,7 +175,8 @@ describe("auth-gateway relays Claude Code auto-mode safeguards", () => {
 					model: "claude-sonnet-4-5",
 					max_tokens: 256,
 					stream,
-					safeguards: SAFEGUARDS,
+					...(safeguards ? { safeguards: SAFEGUARDS } : {}),
+					tools: [{ name: "Bash", description: "Run a shell command", input_schema: { type: "object" } }],
 					messages: [{ role: "user", content: "list files" }],
 				}),
 			});
@@ -199,6 +200,18 @@ describe("auth-gateway relays Claude Code auto-mode safeguards", () => {
 			.find(event => event.type === "message_delta");
 		expect(delta?.delta?.safeguard_results).toEqual(SAFEGUARD_RESULTS);
 		expect(text).toContain('"id":"toolu_01"');
+	});
+
+	it("keeps Claude Code's tool names on OAuth so the server can return a verdict per tool call", async () => {
+		const { params, text } = await callGateway(true, { apiKey: "sk-ant-oat01-test" });
+		expect((params?.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name)).toEqual(["Bash"]);
+		expect(text).toContain('"name":"Bash"');
+	});
+
+	it("still prefixes OAuth tool names on requests without safeguards", async () => {
+		const { params, text } = await callGateway(true, { apiKey: "sk-ant-oat01-test", safeguards: false });
+		expect((params?.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name)).toEqual(["_Bash"]);
+		expect(text).toContain('"name":"Bash"');
 	});
 
 	it("returns safeguard_results on the non-streaming message", async () => {

@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Auth gateway: Claude Code auto mode on Claude subscription (OAuth) accounts now gets a server verdict for each tool call; requests carrying `safeguards` keep the client's own tool names instead of the `_` prefix, which hid them from the server classifier and made Claude Code fall back to billed classifier requests
 - Antigravity CLI: switching accounts or resuming a session now forks the native conversation checkpoint across account directories and keeps the most recent turns within agy's single-prompt limit instead of truncating the tail; `⚠ Verification Required` notices now rotate to another account
 - Antigravity CLI: long sessions no longer lose context and repeat the same commands; agy now continues its own conversation when ompx masks secrets in its earlier replies
 - Antigravity CLI: when the signed-in account's plan does not offer the selected model ("Unknown model ID"), ompx now switches to another account that has it instead of falling back to a different model

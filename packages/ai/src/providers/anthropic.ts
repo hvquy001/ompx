@@ -3185,7 +3185,7 @@ const streamAnthropicOnce = (
 									id: event.content_block.id,
 									name: decodeAnthropicToolName(
 										event.content_block.name,
-										isOAuthToken,
+										isOAuthToken && !safeguards,
 										model.compat.escapeBuiltinToolNames,
 									),
 									arguments: event.content_block.input ?? {},
@@ -5751,6 +5751,11 @@ function buildParams(
 		forceThinkingOff,
 		effectiveBaseUrl,
 	} = buildOptions;
+	// Server-side safeguards classify each tool call by the caller's own tool
+	// names (Claude Code's `Bash`, `Edit`, …); the OAuth `_` prefix hides them
+	// and the server returns no verdict. The caller is Claude Code itself here,
+	// so its names go out unchanged.
+	const prefixToolNames = isOAuthToken && !safeguards;
 	// A session-scoped auto-demote (learned from a live signing 400) clones the
 	// resolved compat with `replayUnsignedThinking: false` so every subsequent
 	// downstream read (convertAnthropicMessages, transformMessages) sees the
@@ -5805,7 +5810,7 @@ function buildParams(
 	if (toolPlan.tools) {
 		tools = convertTools(
 			toolPlan.tools,
-			isOAuthToken,
+			prefixToolNames,
 			disableStrictTools,
 			supportsEagerToolInputStreaming,
 			model.compat.escapeBuiltinToolNames,
@@ -6028,7 +6033,7 @@ function buildParams(
 	const { messages: wireMessages, demotedReasoningBlocks } = encodeAnthropicMessages(
 		insertAnthropicControlMarkers(context.messages, [...toolPlan.inserts, ...effortPlan.inserts]),
 		effectiveModel,
-		isOAuthToken,
+		prefixToolNames,
 		conversion,
 	);
 
@@ -6147,7 +6152,7 @@ function buildParams(
 				...options.toolChoice,
 				name: encodeAnthropicToolName(
 					options.toolChoice.name,
-					isOAuthToken,
+					prefixToolNames,
 					model.compat.escapeBuiltinToolNames,
 					useUmansGatewayWebSearch,
 				),
@@ -6181,7 +6186,7 @@ function buildParams(
 		prefixDroppedThinking,
 		demotedReasoningBlocks,
 		replayResponse: message =>
-			convertAnthropicMessages([message], effectiveModel, isOAuthToken, conversion).find(
+			convertAnthropicMessages([message], effectiveModel, prefixToolNames, conversion).find(
 				param => param.role === "assistant",
 			),
 	};
