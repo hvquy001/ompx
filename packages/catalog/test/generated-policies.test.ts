@@ -1056,6 +1056,29 @@ describe("applyPricingPeerFallback", () => {
 		expect(result[3]?.cost).toEqual(pricedCost);
 	});
 
+	it("prices Antigravity CLI rows at the list price of the API serving each model", () => {
+		const neonCost = { input: 3, output: 15, cacheRead: 0.15, cacheWrite: 0 };
+		const opusCost = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+		const gptOssCost = { input: 0.09, output: 0.36, cacheRead: 0, cacheWrite: 0 };
+		const models: ModelSpec<Api>[] = [
+			createSpec({ id: "gemini-4-neon", api: "google-generative-ai", provider: "google", cost: neonCost }),
+			createSpec({ id: "claude-opus-5-5", api: "anthropic-messages", provider: "anthropic", cost: opusCost }),
+			createSpec({
+				id: "openai/gpt-oss-120b-maas",
+				api: "openai-completions",
+				provider: "google-vertex",
+				cost: gptOssCost,
+			}),
+			createSpec({ id: "gemini-4-neon", api: "antigravity-acp", provider: "antigravity-cli" }),
+			createSpec({ id: "claude-opus-5-5", api: "antigravity-acp", provider: "antigravity-cli" }),
+			createSpec({ id: "gpt-oss-120b-medium", api: "antigravity-acp", provider: "antigravity-cli" }),
+		];
+
+		const result = applyPricingPeerFallback(models);
+
+		expect(result.slice(3).map(model => model.cost)).toEqual([neonCost, opusCost, gptOssCost]);
+	});
+
 	it("prices MiniMax Token Plan rows at pay-as-you-go peers", () => {
 		const m3Cost = { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0 };
 		const m27Cost = { input: 0.3, output: 1.2, cacheRead: 0.06, cacheWrite: 0.375 };
