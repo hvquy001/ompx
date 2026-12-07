@@ -6,7 +6,7 @@ import {
 	ledgerEntries,
 	planTurn,
 	replayPrompt,
-	toolResultImagesPrompt,
+	toolResultDelivery,
 	transcriptDigest,
 } from "@oh-my-pi/pi-ai/providers/antigravity-cli/reconcile";
 import type {
@@ -338,8 +338,11 @@ describe("replayPrompt", () => {
 		expect(blocks.slice(1, -1)).toEqual(content);
 	});
 
-	it("extracts only image blocks with a tool_result envelope for live MCP continuations", () => {
-		expect(toolResultImagesPrompt(toolResult("call-1", "plain text"))).toEqual([]);
+	it("keeps small text inline over MCP and moves only images into a tool_result prompt block", () => {
+		expect(toolResultDelivery(toolResult("call-1", "x".repeat(8 * 1024)))).toEqual({
+			mcp: { content: [{ type: "text", text: "x".repeat(8 * 1024) }], isError: false },
+			prompt: [],
+		});
 		const first = { type: "image" as const, data: "Zmlyc3Q=", mimeType: "image/jpeg" };
 		const second = { type: "image" as const, data: "c2Vjb25k", mimeType: "image/png" };
 		const mixed: ToolResultMessage = {
@@ -351,22 +354,52 @@ describe("replayPrompt", () => {
 				second,
 			],
 		};
-		expect(toolResultImagesPrompt(mixed)).toEqual([
+		const delivery = toolResultDelivery(mixed);
+		expect(delivery.mcp.content).toEqual([
+			{ type: "text", text: "Read image file [image/jpeg]" },
+			{ type: "text", text: "note" },
+			{ type: "text", text: '[Images delivered in the matching <tool_result id="call-2" name="read"> prompt block]' },
+		]);
+		expect(delivery.prompt).toEqual([
 			{ type: "text", text: '<tool_result id="call-2" name="read">' },
 			first,
 			second,
 			{ type: "text", text: "</tool_result>" },
 		]);
-		expect(toolResultImagesPrompt({ ...mixed, isError: true })[0]).toEqual({
-			type: "text",
-			text: '<tool_result id="call-2" name="read" error="true">',
-		});
 		const quoted = { ...mixed, toolCallId: 'call-"quoted"\\path', toolName: 'read "image"\nfile' };
-		expect(toolResultImagesPrompt(quoted)[0]).toEqual({
+		expect(toolResultDelivery(quoted).prompt[0]).toEqual({
 			type: "text",
 			text: `<tool_result id=${JSON.stringify(quoted.toolCallId)} name=${JSON.stringify(quoted.toolName)}>`,
 		});
 	});
+
+	it("moves text over agy's MCP inline limit, measured in UTF-8 bytes, into a tool_result prompt block", () => {
+		// 3,000 CJK chars = 9,000 UTF-8 bytes: under the limit in UTF-16 units, over it in bytes.
+		const text = "表".repeat(3000);
+		const image = { type: "image" as const, data: "c21hbGw=", mimeType: "image/png" };
+		const delivery = toolResultDelivery({
+			...toolResult("agy_1", ""),
+			content: [{ type: "text", text }, image],
+			isError: true,
+		});
+
+		expect(delivery.mcp).toEqual({
+			content: [
+				{
+					type: "text",
+					text: '[Full output delivered in the matching <tool_result id="agy_1" name="read" error="true"> prompt block]',
+				},
+			],
+			isError: true,
+		});
+		expect(delivery.prompt).toEqual([
+			{ type: "text", text: '<tool_result id="agy_1" name="read" error="true">' },
+			{ type: "text", text },
+			image,
+			{ type: "text", text: "</tool_result>" },
+		]);
+	});
+
 	it("sends trailing user input as-is and labels earlier transcript messages", () => {
 		const blocks = replayPrompt([
 			user("read a.txt"),
