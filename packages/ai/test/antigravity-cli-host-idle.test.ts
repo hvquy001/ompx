@@ -134,6 +134,28 @@ function readResult(writer: StepWriter, text: string): ToolResultMessage {
 	};
 }
 
+it("prices a turn's reported usage at the model's list rates", () => {
+	const model = buildModel({
+		api: "antigravity-acp",
+		provider: "antigravity-cli",
+		id: "gemini-4-neon",
+		name: "Gemini 4 Neon",
+		baseUrl: "",
+		input: ["text"],
+		cost: { input: 3, output: 15, cacheRead: 0.15, cacheWrite: 0 },
+		maxTokens: 8_192,
+		contextWindow: 200_000,
+		reasoning: true,
+	});
+	const writer = new StepWriter(model, new AssistantMessageEventStream());
+	writer.usage(32_148, { inputTokens: 21_851, outputTokens: 297, cachedReadTokens: 10_000, totalTokens: 32_148 });
+	const { cost } = writer.output.usage;
+	expect(cost.input).toBeCloseTo(0.065553, 9);
+	expect(cost.output).toBeCloseTo(0.004455, 9);
+	expect(cost.cacheRead).toBeCloseTo(0.0015, 9);
+	expect(cost.total).toBeCloseTo(0.071508, 9);
+});
+
 describe("AgyHost idle stop", () => {
 	it("stops the transport on the idle timer and reloads the same conversation on the next turn", async () => {
 		const harness = new Harness();
