@@ -1690,7 +1690,6 @@ async function openInitialCodexEventStream(
 					requestSetup,
 					websocketState,
 					websocketRetries,
-					options ? event => options.onSseEvent?.(event, model) : undefined,
 				);
 			} catch (error) {
 				if (!(error instanceof CodexWebSocketTransportError)) throw error;
@@ -1889,13 +1888,13 @@ async function openCodexWebSocketTransport(
 	requestSetup: CodexRequestSetup,
 	websocketState: CodexWebSocketSessionState,
 	retry: number,
-	onSseEvent?: (event: RawSseEvent) => void,
 ): Promise<{
 	eventStream: AsyncGenerator<Record<string, unknown>>;
 	requestBodyForState: RequestBody;
 	transport: CodexTransport;
 	recordWebSocketAppendState: boolean;
 }> {
+	const onSseEvent = codexRawEventObserver(options, model);
 	let canAppendBeforeRequest = websocketState.canAppend === true;
 	let chainedBody = buildCodexChainedRequestBody(requestContext.transformedBody, websocketState);
 	const preflightRequestBytes = jsonByteLength({ type: "response.create", ...chainedBody });
@@ -2147,6 +2146,14 @@ function isCodexWithinTurnContinuation(context: Context): boolean {
 	return false;
 }
 
+/** An observer enables raw wire capture, so leave it absent unless the caller wants those frames. */
+function codexRawEventObserver(
+	options: OpenAICodexResponsesOptions | undefined,
+	model: Model<"openai-codex-responses">,
+): ((event: RawSseEvent) => void) | undefined {
+	return options?.onSseEvent ? event => options.onSseEvent?.(event, model) : undefined;
+}
+
 async function openCodexSseTransport(
 	model: Model<"openai-codex-responses">,
 	requestContext: CodexRequestContext,
@@ -2186,7 +2193,7 @@ async function openCodexSseTransport(
 				requestSetup.requestSignal,
 				requestSetup.firstEventTimeoutMs,
 				options?.codexSseMaxAttempts,
-				event => options?.onSseEvent?.(event, model),
+				codexRawEventObserver(options, model),
 				wrapFetchForRequestCompression(options?.fetch ?? fetch, model),
 			),
 		);
@@ -3550,7 +3557,6 @@ class CodexStreamProcessor {
 				this.requestSetup,
 				state,
 				this.runtime.websocketStreamRetries,
-				this.options ? event => this.options?.onSseEvent?.(event, this.model) : undefined,
 			);
 			this.runtime.eventStream = next.eventStream;
 			this.runtime.requestBodyForState = next.requestBodyForState;
