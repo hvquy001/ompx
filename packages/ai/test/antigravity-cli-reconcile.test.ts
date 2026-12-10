@@ -135,7 +135,12 @@ describe("planTurn", () => {
 	});
 
 	it("resumes the live conversation after omp prunes a tool result agy already received", () => {
-		const messages = [user("check foo"), assistant("", ["agy_1"]), toolResult("agy_1", "x".repeat(200)), assistant("done")];
+		const messages = [
+			user("check foo"),
+			assistant("", ["agy_1"]),
+			toolResult("agy_1", "x".repeat(200)),
+			assistant("done"),
+		];
 		const ledger = ledgerFor(messages);
 		messages[2] = { ...toolResult("agy_1", "[Uneventful result elided]"), prunedAt: 1 };
 		const next = user("commit and push the changes");
@@ -144,7 +149,12 @@ describe("planTurn", () => {
 	});
 
 	it("reseeds when a tool result changes without being pruned or a pruned result belongs to another call", () => {
-		const turn = () => [user("check foo"), assistant("", ["agy_1"]), toolResult("agy_1", "x".repeat(200)), assistant("done")];
+		const turn = () => [
+			user("check foo"),
+			assistant("", ["agy_1"]),
+			toolResult("agy_1", "x".repeat(200)),
+			assistant("done"),
+		];
 		const ledger = ledgerFor(turn());
 		const rewritten = turn();
 		rewritten[2] = toolResult("agy_1", "different output");
@@ -358,7 +368,10 @@ describe("replayPrompt", () => {
 		expect(delivery.mcp.content).toEqual([
 			{ type: "text", text: "Read image file [image/jpeg]" },
 			{ type: "text", text: "note" },
-			{ type: "text", text: '[Images delivered in the matching <tool_result id="call-2" name="read"> prompt block]' },
+			{
+				type: "text",
+				text: '[Images delivered in the matching <tool_result id="call-2" name="read"> prompt block]',
+			},
 		]);
 		expect(delivery.prompt).toEqual([
 			{ type: "text", text: '<tool_result id="call-2" name="read">' },

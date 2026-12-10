@@ -12,6 +12,11 @@
 
 ### Fixed
 
+- Fixed Antigravity CLI sign-in failing with a credential staging error when two sessions for the same account prepare it at once
+- Fixed Antigravity CLI tool results with images or text over agy's 10 KB MCP limit: they now reach the model as prompt blocks instead of files the bridge agent cannot open
+- Fixed Antigravity CLI conversations restarting from a full replay after token refresh, tool-result pruning, provider image-limit clamping, or several tool calls in one response
+- Fixed idle Antigravity CLI processes staying alive: they now stop after inactivity and reload the same conversation on the next turn
+- Fixed Antigravity CLI turns recording $0 cost instead of the pay-as-you-go equivalent at the model's list prices
 - Antigravity CLI: switching accounts or resuming a session now forks the native conversation checkpoint across account directories and keeps the most recent turns within agy's single-prompt limit instead of truncating the tail; `⚠ Verification Required` notices now rotate to another account
 - Antigravity CLI: long sessions no longer lose context and repeat the same commands; agy now continues its own conversation when ompx masks secrets in its earlier replies
 - Antigravity CLI: when the signed-in account's plan does not offer the selected model ("Unknown model ID"), ompx now switches to another account that has it instead of falling back to a different model
