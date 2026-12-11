@@ -8,6 +8,7 @@
 - Added Gemini 4 Neon (`gemini-4-neon`) to the Antigravity CLI provider with low, medium, high, and xhigh thinking levels; it is now the provider's default model, matching what `agy` selects for a new session
 - Added Gemini 4 Neon (`gemini-4-neon`) to the Antigravity CLI provider with low, medium, high, and xhigh thinking levels; it is now the provider's default model, matching what `agy` selects for a new session ([#19730](https://github.com/can1357/oh-my-pi/pull/19730) by [@jmgilman](https://github.com/jmgilman))
 - Added Gemini 4 Neon (`gemini-4-neon`) to the Antigravity CLI provider with low, medium, high, and xhigh thinking levels ([#19730](https://github.com/can1357/oh-my-pi/pull/19730) by [@jmgilman](https://github.com/jmgilman))
+- Added GPT-6.3 Astra to the bundled `openai`, `opencode-zen`, and `vercel-ai-gateway` models with long-context pricing above 272K input, plus Codex pricing (Fast 2x, no Ultrafast), 922K max input, and paid-plan gating once Codex discovery lists it
 
 ### Fixed
 

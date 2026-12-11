@@ -334,6 +334,25 @@ describe("Codex model discovery", () => {
 		}
 	});
 
+	it("prices discovered Codex GPT-6.3 Astra routes at Astra rates with Fast but no Ultrafast", async () => {
+		const fetchFn: typeof fetch = Object.assign(
+			async () => Response.json({ models: ["gpt-6.3-astra", "gpt-6.3-astra-wm"].map(slug => ({ slug })) }),
+			{ preconnect() {} },
+		);
+		const result = await fetchCodexModels({
+			accessToken: "test-token",
+			baseUrl: "https://codex.example/backend-api",
+			fetchFn,
+		});
+
+		expect(result?.models.map(model => model.id).sort()).toEqual(["gpt-6.3-astra", "gpt-6.3-astra-wm"]);
+		for (const model of result!.models) {
+			const builtModel = buildModel(model);
+			expect(builtModel.cost).toEqual({ input: 8, output: 40, cacheRead: 0.4, cacheWrite: 0 });
+			expect(builtModel.serviceTierCost).toEqual({ flex: 0.5, priority: 2 });
+		}
+	});
+
 	it("defaults Codex GPT-6.1 Sol to the 500K window while Astra stays at the fork's 372K pin (#15421)", async () => {
 		const fetchFn: typeof fetch = Object.assign(
 			async () =>

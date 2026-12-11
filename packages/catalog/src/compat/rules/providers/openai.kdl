@@ -220,11 +220,11 @@ provider "openai" {
 			cache-write 25.0
 		}
 	}
-	// GPT-6 Sol, GPT-6 Luna, and GPT-6.1 Terra use the same >272K whole-request
-	// multipliers as Astra. Derive the tier from each API card so upstream price
+	// GPT-6 Sol, GPT-6 Luna, GPT-6.1 Terra, and GPT-6.3 Astra use the same >272K
+	// whole-request multipliers as Astra. Derive the tier from each API card so upstream price
 	// changes carry through.
 	// Fork: keep the `*` globs so dated/suffixed Sol/Luna ids keep the long-context tier.
-	models "gpt-6-sol*" "gpt-6-luna*" "gpt-6.1-terra" {
+	models "gpt-6-sol*" "gpt-6-luna*" "gpt-6.1-terra" "gpt-6.3-astra" {
 		long-context-cost {
 			input-threshold 272000
 			multiplier 2.0
