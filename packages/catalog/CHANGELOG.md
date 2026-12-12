@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Fixed newer Codex models such as GPT-6.3 Astra missing from discovery: the Codex client version now follows the latest `@openai/codex` npm release (floor `0.172.0`)
 - Fixed Antigravity CLI models showing $0 pricing: they now carry the list price of the API that serves each model
 
 ## [19.0.0] - 2026-11-18
