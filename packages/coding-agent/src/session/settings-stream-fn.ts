@@ -50,6 +50,13 @@ import {
 	validateProviderMaxInFlightRequests,
 } from "./settings";
 
+export function resolveSessionCacheRetention(settings: Settings, subagent: boolean) {
+	const subagentRetention = subagent ? cfgProvidersSubagentCacheRetention.get(settings) : "auto";
+	const cacheRetentionSetting =
+		subagentRetention === "auto" ? cfgProvidersCacheRetention.get(settings) : subagentRetention;
+	return cacheRetentionSetting === "auto" ? undefined : cacheRetentionSetting;
+}
+
 /** Apply each API's setting once; standard Responses preferences can only narrow it. */
 export function resolveWebsocketPreference(
 	settings: Settings,
@@ -137,10 +144,7 @@ export function createSettingsAwareStreamFn(
 		// "auto" leaves the option unset so provider defaults and the
 		// PI_CACHE_RETENTION env override keep working; anything else is an
 		// explicit per-request retention (long requests 1h where supported).
-		const subagentRetention = slowModeContext?.subagent ? cfgProvidersSubagentCacheRetention.get(settings) : "auto";
-		const cacheRetentionSetting =
-			subagentRetention === "auto" ? cfgProvidersCacheRetention.get(settings) : subagentRetention;
-		const cacheRetention = cacheRetentionSetting === "auto" ? undefined : cacheRetentionSetting;
+		const cacheRetention = resolveSessionCacheRetention(settings, slowModeContext?.subagent === true);
 		const streamFirstEventTimeoutMs = timeoutSecondsToMs(cfgProvidersStreamFirstEventTimeoutSeconds.get(settings));
 		const streamIdleTimeoutMs = timeoutSecondsToMs(cfgProvidersStreamIdleTimeoutSeconds.get(settings));
 		// Server-side fallback (opt-in): when the user enables it, inject the

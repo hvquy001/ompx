@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex keeps the same thread ID when you reopen a conversation. WebSocket warmup respects the first request’s prompt-cache key and retention.
+
 ### Added
 
 - Added `credentialBalancing: "even"` to `AuthStorage` so new sessions spread across OAuth accounts by usage, and an `oauthAccount` key option that pins one account strictly

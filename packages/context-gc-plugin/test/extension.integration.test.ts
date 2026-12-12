@@ -548,6 +548,29 @@ describe("contextGcExtension", () => {
 		expect((kept?.messages?.[0] as { role?: string } | undefined)?.role).toBe("pythonExecution");
 		expect(unloadDeltas(fakePi)).toHaveLength(0);
 
+		// A new process can see a recent completed response before receiving a live event.
+		const resumed = createFakePi();
+		createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => clock })(
+			resumed as unknown as ExtensionAPI,
+		);
+		const resumedHandler = getHandler<ContextHandler>(resumed, "context");
+		if (!resumedHandler) throw new Error("context handler missing");
+		const reply = {
+			role: "assistant",
+			provider: model.provider,
+			model: model.id,
+			timestamp: clock - 5000,
+			stopReason: "stop",
+			usage: { cacheRead: 90_000, cacheWrite: 500 },
+		};
+		const warm = await resumedHandler(
+			{ type: "context", messages: [...messages, reply] },
+			judged({ [recordId]: 0.02 }),
+		);
+		expect(warm?.messages[0]).toEqual(stale);
+		expect(unloadDeltas(resumed)).toHaveLength(0);
+		shutdown(resumed);
+
 		// The judgment says it is stale: the record is projected and the delta recorded.
 		const shed = await contextHandler({ type: "context", messages }, judged({ [recordId]: 0.02 }));
 		const first = shed?.messages?.[0] as { customType?: string } | undefined;
@@ -640,9 +663,11 @@ describe("contextGcExtension", () => {
 
 		it("sheds a consumed record from the previous request's slice while the cache is warm", async () => {
 			const fakePi = createFakePi();
-			createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => 1_000_000 })(
-				fakePi as unknown as ExtensionAPI,
-			);
+			createContextGcExtension({
+				hotTrimOnWarmCache: true,
+				dbPath: getContextGcDbPath(tempDir),
+				now: () => 1_000_000,
+			})(fakePi as unknown as ExtensionAPI);
 			const { third, recordId } = await runThreeRequests(fakePi, buildRequests(10), 0.02);
 			expect(recordId).toBeDefined();
 
@@ -659,9 +684,11 @@ describe("contextGcExtension", () => {
 
 		it("keeps a consumed record the judgment still needs", async () => {
 			const fakePi = createFakePi();
-			createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => 1_000_000 })(
-				fakePi as unknown as ExtensionAPI,
-			);
+			createContextGcExtension({
+				hotTrimOnWarmCache: true,
+				dbPath: getContextGcDbPath(tempDir),
+				now: () => 1_000_000,
+			})(fakePi as unknown as ExtensionAPI);
 			const { third } = await runThreeRequests(fakePi, buildRequests(10), 0.9);
 			expect((third?.messages?.[10] as { role?: string } | undefined)?.role).toBe("pythonExecution");
 			expect(unloadDeltas(fakePi)).toHaveLength(0);
@@ -670,9 +697,11 @@ describe("contextGcExtension", () => {
 
 		it("leaves a record older than the previous request alone while the cache is warm", async () => {
 			const fakePi = createFakePi();
-			createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => 1_000_000 })(
-				fakePi as unknown as ExtensionAPI,
-			);
+			createContextGcExtension({
+				hotTrimOnWarmCache: true,
+				dbPath: getContextGcDbPath(tempDir),
+				now: () => 1_000_000,
+			})(fakePi as unknown as ExtensionAPI);
 			// The record sits in a prefix the provider already cached; only the cold path may drop it.
 			const { third } = await runThreeRequests(fakePi, buildRequests(2), 0.02);
 			expect((third?.messages?.[2] as { role?: string } | undefined)?.role).toBe("pythonExecution");
@@ -682,9 +711,11 @@ describe("contextGcExtension", () => {
 
 		it("sheds mid-turn from a per-message cache-warmth signal, before the turn ends", async () => {
 			const fakePi = createFakePi();
-			createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => 1_000_000 })(
-				fakePi as unknown as ExtensionAPI,
-			);
+			createContextGcExtension({
+				hotTrimOnWarmCache: true,
+				dbPath: getContextGcDbPath(tempDir),
+				now: () => 1_000_000,
+			})(fakePi as unknown as ExtensionAPI);
 			// Real agent loops answer many requests inside one turn: warmth must come
 			// from the model's own replies, not only from the turn boundary.
 			const { third, recordId } = await runThreeRequests(fakePi, buildRequests(10), 0.02, "message_end");
@@ -693,6 +724,18 @@ describe("contextGcExtension", () => {
 				"context-gc-projected",
 			);
 			expect(unloadDeltas(fakePi).map(delta => delta.reason)).toEqual(["auto-trim: consumed tool result"]);
+			shutdown(fakePi);
+		});
+
+		it("preserves an already submitted tool result on a warm cache by default", async () => {
+			const fakePi = createFakePi();
+			createContextGcExtension({ dbPath: getContextGcDbPath(tempDir), now: () => 1_000_000 })(
+				fakePi as unknown as ExtensionAPI,
+			);
+			const requests = buildRequests(10);
+			const { third } = await runThreeRequests(fakePi, requests, 0.02, "message_end");
+			expect(third?.messages.slice(0, requests.second.length)).toEqual(requests.second);
+			expect(unloadDeltas(fakePi)).toHaveLength(0);
 			shutdown(fakePi);
 		});
 

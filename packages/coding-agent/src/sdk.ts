@@ -351,7 +351,11 @@ import {
 } from "./session/cache-warmer";
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
-import { createSettingsAwareStreamFn, resolveThinkingDisplay } from "./session/settings-stream-fn";
+import {
+	createSettingsAwareStreamFn,
+	resolveSessionCacheRetention,
+	resolveThinkingDisplay,
+} from "./session/settings-stream-fn";
 import { SettingsToolCallLoopGuard } from "./session/settings-tool-call-loop-guard";
 import { SnapcompactInlineTransformer } from "./session/snapcompact-inline";
 import { createSnapcompactSavingsRecorder } from "./session/snapcompact-savings-journal";
@@ -7679,6 +7683,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
 						await logger.time("prewarmOpenAICodexResponses", prewarmOpenAICodexResponses, codexModel, {
 							apiKey: codexPrewarmApiKey,
+							promptCacheKey: session.getPromptCacheKeyForModel(codexModel),
+							cacheRetention: resolveSessionCacheRetention(settings, isSubagentSession),
 							sessionId: providerSessionId,
 							preferWebsockets: session.preferWebsockets,
 							providerSessionState: session.providerSessionState,

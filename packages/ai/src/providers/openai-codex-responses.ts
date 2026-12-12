@@ -66,6 +66,7 @@ import {
 } from "../utils";
 import { clearStreamingPartialJson, kStreamingLastParseLen, kStreamingPartialJson } from "../utils/block-symbols";
 import { hasVisibleAssistantContent } from "../utils/empty-completion-retry";
+import { deterministicUuid } from "../utils/deterministic-id";
 import { rawSseEvent } from "../utils/sse-debug";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { escapeHarmonyControlTokens, isHarmonyDialectModel } from "../utils/harmony-leak";
@@ -608,7 +609,8 @@ const CODEX_RESERVED_METADATA_KEYS: Record<string, true> = {
 function createCodexMetadataSessionState(sessionId: string): CodexMetadataSessionState {
 	return {
 		sessionId,
-		threadId: crypto.randomUUID(),
+		// Resuming the same conversation opens a new window, not a new thread.
+		threadId: deterministicUuid(`codex-thread\u0000${sessionId}`),
 		windowId: crypto.randomUUID(),
 		turnStates: new Map(),
 	};
@@ -3808,7 +3810,7 @@ export async function prewarmOpenAICodexResponses(
 	const baseUrl = model.baseUrl || CODEX_BASE_URL;
 	const url = resolveCodexResponsesUrl(baseUrl);
 	const transportSessionId = normalizeOpenAIPromptCacheKey(options?.sessionId);
-	const promptCacheKey = transportSessionId;
+	const promptCacheKey = getOpenAIPromptCacheKey(options);
 	const providerSessionState = getCodexProviderSessionState(options?.providerSessionState);
 	const prewarmBody = options?.context
 		? await buildTransformedCodexRequestBody(model, options.context, options, promptCacheKey)
@@ -3839,7 +3841,7 @@ export async function prewarmOpenAICodexResponses(
 		accountId,
 		apiKey,
 		codexClientVersion,
-		promptCacheKey,
+		transportSessionId,
 		"websocket",
 		state,
 		turnState,
@@ -3883,7 +3885,7 @@ export async function prewarmOpenAICodexResponses(
 				telemetry: {
 					provider: model.provider,
 					model: model.id,
-					sessionId: promptCacheKey,
+					sessionId: transportSessionId,
 					url: toWebSocketUrl(url),
 				},
 			},
@@ -3904,7 +3906,7 @@ export async function prewarmOpenAICodexResponses(
 					reason: "request_too_large",
 					provider: "openai-codex",
 					model: prewarmBody.model,
-					sessionId: promptCacheKey,
+					sessionId: transportSessionId,
 					requestBytes,
 					maxRequestBytes,
 				});

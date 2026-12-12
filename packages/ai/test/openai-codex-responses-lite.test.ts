@@ -419,6 +419,19 @@ describe("openai-codex Responses Lite and client metadata wire format", () => {
 		expect(requireRecord(JSON.parse(turnMetadataHeader ?? "null"), "turn metadata").workspace_path).toBe("東京/🚀");
 	});
 
+	it("preserves the Codex thread on resume without carrying the previous turn or window", async () => {
+		const model = createCodexModel("gpt-5.1-codex");
+		const resume = () => runSse(model, { sessionId: "resume-session", providerSessionState: new Map() });
+		const first = (await resume()).requests[0]!;
+		const resumed = (await resume()).requests[0]!;
+		const before = requireRecord(first.body.client_metadata, "client_metadata");
+		const after = requireRecord(resumed.body.client_metadata, "client_metadata");
+		expect(resumed.headers.get("thread-id")).toBe(first.headers.get("thread-id"));
+		expect(after.thread_id).toBe(before.thread_id);
+		expect(after.turn_id).not.toBe(before.turn_id);
+		expect(after["x-codex-window-id"]).not.toBe(before["x-codex-window-id"]);
+	});
+
 	it("keeps the installation identity stable across provider sessions", async () => {
 		const model = createCodexModel("gpt-5.1-codex");
 		const metadataFor = async (sessionId: string) =>

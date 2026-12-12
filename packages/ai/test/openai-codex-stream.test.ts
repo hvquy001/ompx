@@ -3130,6 +3130,22 @@ describe("openai-codex streaming", () => {
 		expect(replies[1]?.content).toEqual([expect.objectContaining({ type: "text", text: "Answer 2" })]);
 	});
 
+	it.each(["short", "none"] as const)(
+		"uses the same %s cache identity on warmup and first turn",
+		async cacheRetention => {
+			const ws = installScriptedWebSocket();
+			const model = createCodexTestModel(CHATGPT_BACKEND);
+			using options = wsSession("ws-warm-transport", { promptCacheKey: "shared-prefix", cacheRetention });
+			const context = createCodexTestContext("Hello");
+			await prewarmOpenAICodexResponses(model, { ...options, context });
+			await runCodex(model, context, options);
+			expect(ws.requests[0]?.generate).toBe(false);
+			expect(ws.requests[0]?.prompt_cache_key).toBe(cacheRetention === "none" ? undefined : "shared-prefix");
+			expect(ws.requests[1]?.prompt_cache_key).toBe(ws.requests[0]?.prompt_cache_key);
+			expect(ws.headers()?.["session-id"]).toBe("ws-warm-transport");
+		},
+	);
+
 	it("passes explicit service tier routing through websocket prewarm", async () => {
 		const ws = installScriptedWebSocket();
 		const model = createCodexTestModel(CHATGPT_BACKEND);

@@ -84,8 +84,8 @@ export interface ContextGcExtensionOptions {
 	autoShakeOnColdCache?: boolean;
 	/**
 	 * Shed consumed tool output from the slice the previous request introduced even while the
-	 * prompt cache is warm: dropping it re-bills only the rest of that slice, never the older
-	 * prefix the provider already cached. Default on; `OMP_CONTEXT_GC_HOT_TRIM=0` disables.
+	 * prompt cache is warm. Rewriting even one result can invalidate the entire
+	 * conversation after the last stable breakpoint. Opt in with `OMP_CONTEXT_GC_HOT_TRIM=1`.
 	 */
 	hotTrimOnWarmCache?: boolean;
 	/** Clock for prompt-cache idle detection; tests inject a controllable one. */
@@ -835,7 +835,7 @@ function registerContextGcExtension(pi: ExtensionAPI, options: ContextGcExtensio
 	const deferredUnloads = new Map<string, DeferredUnloadSessionState>();
 	const now = options.now ?? Date.now;
 	const autoShake = options.autoShakeOnColdCache ?? process.env.OMP_CONTEXT_GC_AUTO_SHAKE !== "0";
-	const hotTrim = options.hotTrimOnWarmCache ?? process.env.OMP_CONTEXT_GC_HOT_TRIM !== "0";
+	const hotTrim = options.hotTrimOnWarmCache ?? process.env.OMP_CONTEXT_GC_HOT_TRIM === "1";
 	const deferredUnloadState = (sessionId: string): DeferredUnloadSessionState => {
 		let state = deferredUnloads.get(sessionId);
 		if (!state) {
@@ -888,6 +888,26 @@ function registerContextGcExtension(pi: ExtensionAPI, options: ContextGcExtensio
 		let analysis = analyzeActiveContext(event.messages, records);
 		const deferred = deferredUnloadState(currentState.sessionId);
 		const modelKey = modelKeyOf(ctx.model);
+		// A resumed session has no in-process cache records yet. Do not rewrite
+		// its history just because this process did not send the previous turn.
+		if (ctx.model && !deferred.lastResponseByModel.has(modelKey)) {
+			const last = event.messages.findLast(
+				message =>
+					message.role === "assistant" &&
+					message.provider === ctx.model?.provider &&
+					message.model === ctx.model.id &&
+					message.stopReason !== "error" &&
+					message.stopReason !== "aborted",
+			);
+			if (last?.role === "assistant" && last.timestamp <= now()) {
+				const { cacheRead, cacheWrite } = readCacheUsage(last);
+				deferred.lastResponseByModel.set(modelKey, {
+					at: last.timestamp,
+					prefixTokens: cacheRead + cacheWrite,
+					writePricePerToken: ctx.model.cost.cacheWrite ?? 0,
+				});
+			}
+		}
 		// Cold-cache trim: the target model's prompt cache holds nothing, so the
 		// provider rewrites the whole prompt on this request regardless and anything
 		// shed now is free. A duo phase switch lands here — the other model keeps its

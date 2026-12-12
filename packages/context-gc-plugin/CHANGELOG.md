@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Keep previously submitted tool results intact while the prompt cache is warm. Set `OMP_CONTEXT_GC_HOT_TRIM=1` to opt into immediate trimming.
+
 ## [1.11.3] - 2026-09-23
 
 ### Changed
