@@ -22,7 +22,7 @@ const fakeVault: SecretVaultLike = {
 
 function makeTool(options: { injectEnv: boolean }): BashTool {
 	const settings = Settings.isolated();
-	cfgSecretsEnabled.set(settings, true);
+	cfgSecretsEnabled.set(settings, "on");
 	cfgLaunchEnabled.set(settings, true);
 	cfgSecretsInjectEnv.set(settings, options.injectEnv);
 	const session = {

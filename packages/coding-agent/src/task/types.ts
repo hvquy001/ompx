@@ -1,25 +1,18 @@
 import { type BaseType, type FluentType, type } from "@oh-my-pi/omptype";
-import {
-	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
-	TASK_SUBAGENT_PROGRESS_CHANNEL,
-} from "@oh-my-pi/pi-tui/overlays/session-observer-registry";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
-import {
-	type AgentProgress,
-	type AgentSource,
-	LABEL_MAX,
-	oneLineLabel,
-	type SubagentRunTelemetry,
-} from "@oh-my-pi/pi-tui/tools/task";
 import { $env, isRecord } from "@oh-my-pi/pi-utils";
 
+import type { ServiceTierInheritSettingValue } from "../config/service-tier";
 import type { AgentSessionEvent } from "../session/agent-session";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
+import { type AgentSource, oneLineLabel } from "./task-details";
 
-// The task types moved to `@oh-my-pi/pi-tui/tools/task` (and the observer
-// registry) upstream; this module keeps only the runtime pieces that live in
-// the coding agent and re-exports the canonical shapes so existing
-// `./task/types` importers keep resolving to the single definition.
-export { LABEL_MAX, oneLineLabel, TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL };
+// The task types live in `./task-details` and `./session-observer-registry`; this
+// module keeps only the runtime pieces of the coding agent and re-exports the
+// canonical shapes so existing `./task/types` importers keep resolving to the
+// single definition.
+export { LABEL_MAX, oneLineLabel } from "./task-details";
+export { TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL } from "./session-observer-registry";
+export type { SubagentLifecyclePayload, SubagentProgressPayload, SubagentRunEnd } from "./session-observer-registry";
 export type {
 	AgentProgress,
 	AgentSource,
@@ -45,7 +38,7 @@ export type {
 	TaskParams,
 	TaskToolDetails,
 	YieldItem,
-} from "@oh-my-pi/pi-tui/tools/task";
+} from "./task-details";
 
 const parseNumber = (value: string | undefined, defaultValue: number): number => {
 	if (value) {
@@ -71,44 +64,10 @@ export const TASK_SUBAGENT_EVENT_CHANNEL = "task:subagent:event";
 /** Session custom-entry discriminator for persisted subagent runtime telemetry. */
 export const SUBAGENT_RUN_CUSTOM_TYPE = "subagent_run";
 
-/** Payload emitted on TASK_SUBAGENT_PROGRESS_CHANNEL */
-export interface SubagentProgressPayload {
-	index: number;
-	agent: string;
-	agentSource: AgentSource;
-	task: string;
-	parentToolCallId?: string;
-	assignment?: string;
-	progress: AgentProgress;
-	sessionFile?: string;
-	/** See {@link SubagentLifecyclePayload.detached}. */
-	detached?: boolean;
-}
 /** Payload emitted on TASK_SUBAGENT_EVENT_CHANNEL */
 export interface SubagentEventPayload {
 	id: string;
 	event: AgentSessionEvent;
-}
-
-/** Payload emitted on TASK_SUBAGENT_LIFECYCLE_CHANNEL */
-export interface SubagentLifecyclePayload {
-	id: string;
-	agent: string;
-	agentSource: AgentSource;
-	description?: string;
-	status: "started" | "completed" | "failed" | "aborted";
-	sessionFile?: string;
-	parentToolCallId?: string;
-	index: number;
-	/** Present only on terminal lifecycle events. */
-	telemetry?: SubagentRunTelemetry;
-	/**
-	 * Spawn runs as a detached background job: the parent turn keeps working
-	 * while this agent runs. Sync task spawns (parent blocked on the call) and
-	 * eval `agent()` bridge spawns (rendered inside their eval cell) leave this
-	 * unset — surfaces like the subagent HUD only list detached spawns.
-	 */
-	detached?: boolean;
 }
 
 // Keep this explicit: ArkType serializes `unknown` as a boolean subschema, which llama.cpp grammars reject.
@@ -406,8 +365,15 @@ export interface AgentDefinition {
 	systemPrompt: string;
 	tools?: string[];
 	spawns?: string[] | "*";
+	/**
+	 * MCP servers (names as configured) whose tools, instructions and resources spawned sessions see,
+	 * narrowed by the spawner's own. Absent = every server the spawner sees; empty = none.
+	 */
+	mcp?: string[];
 	model?: string[];
 	thinkingLevel?: ConfiguredThinkingLevel;
+	/** Service tier the user tagged on a model mention (`^model:fast`); outranks `task.agentServiceTierOverrides`. */
+	serviceTier?: ServiceTierInheritSettingValue;
 	output?: unknown;
 	blocking?: boolean;
 	resourceProfile?: "minimal";
@@ -415,8 +381,15 @@ export interface AgentDefinition {
 	structured?: boolean;
 	autoloadSkills?: string[];
 	reviewGate?: AgentReviewGatePolicy;
+	/**
+	 * Allowlist of parent skills this agent's subagents receive: exact names or `Bun.Glob` patterns, matched like
+	 * `skills.includeSkills`. Absent = every parent skill; empty = none. `autoloadSkills` load regardless, unlisted.
+	 */
+	skills?: string[];
 	/** When `false`, the agent's `read` tool returns verbatim file content instead of structural summaries. */
 	readSummarize?: boolean;
+	/** When `false`, spawned sessions get no memory recall, memory tools, or autolearn, so they neither read nor write the memory bank. */
+	memory?: boolean;
 	/** Prewalk hand-off for the spawned session: `true` = switch to the default prewalk target at the first edit/write, string = custom target model pattern. */
 	prewalk?: boolean | string;
 	/** Advisor for spawned sessions of this agent: `true` = advise with the default advisor-role model, string = advise with that model pattern (optional `:level` suffix). Absent/`false` = no advisor. */

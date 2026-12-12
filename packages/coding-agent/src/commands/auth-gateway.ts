@@ -12,7 +12,7 @@ import {
 	runAuthGatewayCommand,
 } from "../cli/auth-gateway-cli";
 import { authGatewayHelp as commandHelp } from "../cli/command-help";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../ui/theme/service";
 
 export default class AuthGateway extends Command {
 	static description = commandHelp.description;
@@ -65,6 +65,7 @@ export default class AuthGateway extends Command {
 		`# Stream structured gateway request/debug logs in the terminal\n  ${APP_NAME} auth-gateway serve --verbose`,
 		`# Force this machine's local credentials even when a broker is configured\n  ${APP_NAME} auth-gateway serve --local`,
 		`# Serve the same routes as JSON lines on stdin/stdout with your own credentials\n  echo '{"id":1,"path":"/v1/chat/completions","body":{"model":"@smol","messages":[{"role":"user","content":"hi"}]}}' | ${APP_NAME} auth-gateway stdio`,
+		`# Call a configured role (\`modelRoles.smol\`) through a running serve gateway\n  curl http://127.0.0.1:4000/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"@smol","messages":[{"role":"user","content":"hi"}]}'`,
 		`# Trust client IP headers from a trusted reverse proxy\n  ${APP_NAME} auth-gateway serve --trust-proxy-headers`,
 		`# Pin one request to a specific OAuth account (email, account id, or identity key)\n  curl -H "x-omp-account: alice@example.com" …`,
 		`# Print the gateway bearer token (creates one on first run)\n  ${APP_NAME} auth-gateway token`,
@@ -99,7 +100,7 @@ export default class AuthGateway extends Command {
 				clients: flags.clients,
 			},
 		};
-		await initTheme();
+		initTheme();
 		await runAuthGatewayCommand(cmd);
 	}
 }

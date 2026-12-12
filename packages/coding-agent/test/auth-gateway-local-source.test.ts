@@ -20,7 +20,7 @@ import { runAuthGatewayCommand } from "@oh-my-pi/pi-coding-agent/cli/auth-gatewa
 import AuthGateway from "@oh-my-pi/pi-coding-agent/commands/auth-gateway";
 import { ModelsConfigFile } from "@oh-my-pi/pi-coding-agent/config/models-config";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import * as theme from "@oh-my-pi/pi-tui/theme";
+import * as theme from "../src/ui/theme/service";
 import { getAgentDbPath, getAgentDir, getConfigRootDir, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import type { CliConfig } from "@oh-my-pi/pi-utils/cli";
 import * as loggerModule from "@oh-my-pi/pi-utils/logger";
@@ -673,7 +673,7 @@ describe("auth-gateway status broker failure metadata", () => {
 describe("auth-gateway command parser", () => {
 	it("forwards --local, --daemon, and --verbose into AuthGatewayCommandArgs flags", async () => {
 		const runSpy = spyOn(authGatewayCli, "runAuthGatewayCommand").mockResolvedValue(undefined);
-		spyOn(theme, "initTheme").mockResolvedValue(undefined);
+		spyOn(theme, "initTheme").mockImplementation(() => {});
 
 		const command = new AuthGateway(["serve", "--local", "--daemon", "--verbose"], TEST_CONFIG);
 		await command.run();

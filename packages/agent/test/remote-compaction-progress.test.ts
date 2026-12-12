@@ -102,11 +102,11 @@ describe("requestCompactionV2Streaming onProgress", () => {
 				v2Endpoint: "https://compact.example/v1/responses",
 			},
 		});
-		const request = buildCompactionV2Request(
-			model,
-			[{ type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] }],
-			"instructions",
-		);
+		const request = buildCompactionV2Request(model, {
+			model: model.id,
+			input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "real user" }] }],
+			instructions: "instructions",
+		});
 
 		// Several data events precede the terminal compaction item + completion.
 		const streamEvents: Array<Record<string, unknown>> = [

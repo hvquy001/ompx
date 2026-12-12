@@ -1,87 +1,56 @@
 /**
- * Regression guard for the cwd-keyed branch cache in
- * `StatusLineComponent.#getCurrentBranch`.
+ * Regression guard for the status line's repository read cache.
  *
- * Before: `#getCurrentBranch` called `git.head.resolveSync` on every read to
- * compute its cache key, and `event-controller.handleEvent` invalidated the
- * cache on every agent event — so each streaming delta paid an uncached sync
- * FS tree-walk (statSync up to the git root + HEAD/commondir reads). Each
- * top-border build reads the branch twice (status segment + PR lookup), so the
- * cost compounded.
+ * Before: every paint and every agent event walked the checkout again (HEAD,
+ * commondir, status), so each streaming delta paid filesystem reads.
  *
- * After: the branch is keyed by cwd. While cwd is unchanged the sync resolver
- * is skipped entirely; the HEAD fs.watch and explicit invalidate() are the only
- * things that force a re-resolve.
+ * After: the read lands in one snapshot keyed by cwd. Painting again, even
+ * many times, shows the snapshot; only an explicit `invalidateVcs()` (cwd or
+ * child-repository change) discards it and reads again.
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import * as vcs from "@oh-my-pi/pi-natives/vcs";
-import { resetSettingsForTest, Settings } from "../src/config/settings";
-import { StatusLineComponent } from "@oh-my-pi/pi-tui/status-line";
-import { statusLineHost } from "@oh-my-pi/pi-coding-agent/modes/status-line-host";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
-import type { AgentSession } from "../src/session/agent-session";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+import { disposeStatusLines, flushStatus, lineText, statusLine, statusSession } from "./helpers/session-status-line";
+import { bar, gitRepo, mockRepos, paint, refHead, useInMemorySettings } from "./helpers/ucodingagen13";
 
-beforeAll(async () => {
-	resetSettingsForTest();
-	await Settings.init({ inMemory: true });
-	await initTheme();
-});
+useInMemorySettings();
 
 afterEach(() => {
+	disposeStatusLines();
 	vi.restoreAllMocks();
 });
 
-function makeSession(): AgentSession {
-	return {
-		messages: [{ role: "user", content: "hi" }],
-		systemPrompt: ["You are a helpful assistant."],
-		agent: { state: { tools: [] } },
-		skills: [],
-		model: { id: "test-model", contextWindow: 200_000 },
-		state: { model: { id: "test-model", contextWindow: 200_000 }, messages: [] },
-		settings: { getGroup: () => ({ enabled: false, strategy: "off" }) },
-		getContextUsage: () => ({ tokens: null, contextWindow: 200_000, percent: null }),
-		getAsyncJobSnapshot: () => null,
-	} as unknown as AgentSession;
+/** A bar with only the git segment over a checkout on `main`; `heads()` counts HEAD reads. */
+function gitBar() {
+	let reads = 0;
+	mockRepos(
+		gitRepo("/repo/branch-cache", () => {
+			reads++;
+			return refHead("main");
+		}),
+	);
+	return { line: statusLine(statusSession(), bar(["git"])), heads: () => reads };
 }
 
-/** Spy sync repository-info resolver, returning null to force cheap HEAD reads. */
-function stubGit() {
-	const resolveSync = vi.spyOn(vcs, "gitInfo").mockReturnValue(null);
-	return resolveSync;
-}
+describe("status line repository read caching", () => {
+	it("reads the checkout once across repeated paints", async () => {
+		const { line, heads } = gitBar();
 
-/** Construct the component with a single git-backed segment so the test
- * exercises branch resolution (#getCurrentBranch runs in #buildSegmentContext
- * only when a git segment is visible) without other renderers' session deps. */
-function makeComp(): StatusLineComponent {
-	const comp = new StatusLineComponent(makeSession(), statusLineHost);
-	comp.updateSettings({ preset: "custom", leftSegments: ["git"], rightSegments: [], segmentOptions: {} });
-	return comp;
-}
+		expect(await paint(line)).toContain("main");
+		lineText(line);
+		lineText(line);
+		await flushStatus();
 
-describe("StatusLineComponent branch resolution caching", () => {
-	it("resolves the branch once across repeated top-border builds", () => {
-		const resolveSync = stubGit();
-		const comp = makeComp();
-
-		comp.getTopBorder(120);
-		comp.getTopBorder(120);
-
-		// Two builds × two reads each (status segment + PR lookup) collapse to a
-		// single sync resolve via the cwd-keyed cache.
-		expect(resolveSync).toHaveBeenCalledTimes(1);
+		expect(heads()).toBe(1);
 	});
 
-	it("re-resolves after invalidate() (HEAD watcher / cwd-change path)", () => {
-		const resolveSync = stubGit();
-		const comp = makeComp();
+	it("reads again after invalidateVcs() (cwd-change path)", async () => {
+		const { line, heads } = gitBar();
+		expect(await paint(line)).toContain("main");
+		expect(heads()).toBe(1);
 
-		comp.getTopBorder(120);
-		expect(resolveSync).toHaveBeenCalledTimes(1);
+		line.invalidateVcs();
 
-		comp.invalidate();
-		comp.getTopBorder(120);
-		expect(resolveSync).toHaveBeenCalledTimes(2);
+		expect(await paint(line)).toContain("main");
+		expect(heads()).toBe(2);
 	});
 });

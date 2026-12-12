@@ -10,29 +10,29 @@ anything outside the diff as fixed prior art; do not flag it.
 {{assignment}}
 </assignment>
 
-{{#if description}}
+{% if description %}
 ### Task Description
 
 {{description}}
-{{/if}}
+{% endif %}
 
 ### Scoped Diff ({{filesChanged}} files, +{{linesAdded}}/-{{linesRemoved}})
 
-{{#if filesChanged}}
+{% if filesChanged %}
 <diff>
 {{rawDiff}}
 </diff>
-{{else}}
+{% else %}
 _The task produced no diff. Report this as the verdict; do not invent findings._
-{{/if}}
+{% endif %}
 
-{{#if iteration}}
+{% if iteration %}
 ### Iteration {{iteration}} of {{maxIterations}}
 
 A previous review surfaced blocking findings; the fixer has since edited the
 same task context. Review the **current** diff above and decide whether the
 blockers are resolved. Do not re-litigate findings that no longer apply to the current diff.
-{{/if}}
+{% endif %}
 
 ### Scope
 

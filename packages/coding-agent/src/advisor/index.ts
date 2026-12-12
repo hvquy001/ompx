@@ -1,6 +1,6 @@
 export * from "./advise-tool";
 export * from "./brief-tool";
-export type { AdvisorConfig, AdvisorConfigScope, WatchdogConfigDoc } from "@oh-my-pi/pi-tui/overlays/advisor-config";
+export type { AdvisorConfig, AdvisorConfigScope, WatchdogConfigDoc } from "./advisor-config-types";
 export * from "./config";
 export * from "./done-verdict-tool";
 export * from "./emission-guard";

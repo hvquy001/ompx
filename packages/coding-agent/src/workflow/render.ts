@@ -1,8 +1,10 @@
 /** Render workflow progress frames into a phase→agent tree. */
-import { replaceTabs, truncateToWidth } from "@oh-my-pi/pi-tui/render/render-utils";
-import type { Theme } from "@oh-my-pi/pi-tui/theme";
-import { type RenderAgentProgressOptions, renderAgentProgress } from "@oh-my-pi/pi-tui/tools/task";
+import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import type { AgentProgress } from "../task/types";
+import { expandKeyLabel } from "../ui/keys/hints";
+import { progressRows, type RowContext, type Seg } from "../ui/tools/task/rows";
+import { isFeedModelBadgeEnabled } from "../utils/render-utils";
 import type { WorkflowAgentState, WorkflowProgressFrame } from "./types";
 
 type AgentFrame = Extract<WorkflowProgressFrame, { kind: "agent" }>;
@@ -10,7 +12,6 @@ type AgentFrame = Extract<WorkflowProgressFrame, { kind: "agent" }>;
 export interface WorkflowRenderOptions {
 	theme?: Theme;
 	expanded?: boolean;
-	spinnerFrame?: number;
 }
 
 const STATE_GLYPH: Record<WorkflowAgentState, string> = {
@@ -18,11 +19,6 @@ const STATE_GLYPH: Record<WorkflowAgentState, string> = {
 	done: "✓",
 	error: "✗",
 	cached: "⤿",
-};
-
-const WORKFLOW_AGENT_PROGRESS_OPTIONS: RenderAgentProgressOptions = {
-	showResolvedModelBadge: true,
-	showAgentName: true,
 };
 
 function statusForFrame(frame: AgentFrame): AgentProgress["status"] {
@@ -61,7 +57,7 @@ function normalizeProgress(frame: AgentFrame): AgentProgress | undefined {
 
 function formatActivitySummary(tool: string, detail: string | undefined): string {
 	if (!detail) return tool;
-	return `${tool}: ${truncateToWidth(replaceTabs(detail), 40)}`;
+	return `${tool}: ${truncate(replaceTabs(detail), 40)}`;
 }
 
 function latestActivity(progress: AgentProgress | undefined): string | undefined {
@@ -83,8 +79,8 @@ function renderFallbackAgent(frame: AgentFrame): string[] {
 	const durationSuffix = frame.durationMs != null ? ` ${Math.round(frame.durationMs)}ms` : "";
 	const tokenSuffix = frame.tokens != null ? ` ${frame.tokens}tok` : "";
 	const errorSuffix = frame.error ? ` — ${replaceTabs(frame.error)}` : "";
-	const modelSuffix = model ? ` · ${truncateToWidth(replaceTabs(model), 30)}` : "";
-	const agentSuffix = progress?.agent ? ` · ${truncateToWidth(replaceTabs(progress.agent), 30)}` : "";
+	const modelSuffix = model ? ` · ${truncate(replaceTabs(model), 30)}` : "";
+	const agentSuffix = progress?.agent ? ` · ${truncate(replaceTabs(progress.agent), 30)}` : "";
 	const statusSuffix = progress ? ` · ${progress.status}` : "";
 	const lines = [
 		`  ${glyph} ${label}${statusSuffix}${modelSuffix}${agentSuffix}${durationSuffix}${tokenSuffix}${errorSuffix}`,
@@ -96,22 +92,25 @@ function renderFallbackAgent(frame: AgentFrame): string[] {
 
 function renderAgentFrame(frame: AgentFrame, isLast: boolean, options: WorkflowRenderOptions): string[] {
 	const progress = normalizeProgress(frame);
-	if (!progress || !options.theme) return renderFallbackAgent(frame);
+	const theme = options.theme;
+	if (!progress || !theme) return renderFallbackAgent(frame);
 
-	const prefix =
-		progress.status === "running"
-			? ""
-			: options.theme.fg("dim", isLast ? options.theme.tree.last : options.theme.tree.branch);
-	const continuePrefix = isLast ? "   " : `${options.theme.fg("dim", options.theme.tree.vertical)}  `;
-	return renderAgentProgress(
-		progress,
-		prefix,
-		continuePrefix,
-		options.expanded ?? false,
-		options.theme,
-		options.spinnerFrame,
-		WORKFLOW_AGENT_PROGRESS_OPTIONS,
-	).map(line => `  ${line}`);
+	const cx: RowContext = {
+		glyph: key => theme.symbols.symbol(key),
+		expandKey: () => expandKeyLabel(theme),
+		expanded: options.expanded ?? false,
+		nowMs: Date.now(),
+		frozen: false,
+	};
+	const prefix: Seg[] =
+		progress.status === "running" ? [] : [{ t: cx.glyph(isLast ? "tree.last" : "tree.branch"), s: "dim" }];
+	const continuePrefix: Seg[] = isLast ? [{ t: "   " }] : [{ t: cx.glyph("tree.vertical"), s: "dim" }, { t: "  " }];
+	const lines = progressRows(cx, progress, prefix, continuePrefix, Number.POSITIVE_INFINITY);
+	// Workflow rows always name their model; the feed badge already does while it is enabled.
+	const model = progress.resolvedModel;
+	if (model && lines[0] && !isFeedModelBadgeEnabled())
+		lines[0] = [...lines[0], { t: cx.glyph("sep.dot") }, { t: replaceTabs(model), s: "dim" }];
+	return lines.map(line => `  ${line.map(part => (part.s ? theme.style(part.s, part.t) : part.t)).join("")}`);
 }
 
 function agentKey(frame: AgentFrame): string {

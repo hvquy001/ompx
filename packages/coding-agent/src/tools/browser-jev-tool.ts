@@ -2,7 +2,7 @@ import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import browserJevDescription from "../prompts/tools/browser-jev.md" with { type: "text" };
 import type { ToolSession } from "../sdk";
-import { normalizeBrowserProfile, resolveBrowserKind } from "./browser";
+import { resolveBrowserKind } from "./browser";
 import { acquireBrowser } from "./browser/registry";
 import { acquireTab, releaseTab, runInTab, type TabSession } from "./browser/tab-supervisor";
 import { clampTimeout } from "./tool-timeouts";
@@ -194,6 +194,23 @@ function parseReport(value: unknown): JevRunReport {
 }
 
 /**
+ * Sanitize a caller-supplied profile name into a filesystem- and daemon-name-safe slug. The name reaches a
+ * Chromium `--user-data-dir`, so anything outside `[a-z0-9_-]` is rejected rather than silently rewritten into
+ * a different profile.
+ */
+export function normalizeBrowserProfile(profile: string | undefined): string | undefined {
+	if (profile === undefined) return undefined;
+	const name = profile.trim().toLowerCase();
+	if (name.length === 0) return undefined;
+	if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) {
+		throw new ToolError(
+			`browser profile ${JSON.stringify(profile)} must be 1-40 chars of a-z, 0-9, "-" or "_" and start alphanumeric.`,
+		);
+	}
+	return name;
+}
+
+/**
  * Goal-in, outcome-out browser tool: the Jev policy plus a small text-helper
  * model finish the flow, and the calling model reads one text report instead of
  * driving clicks through screenshots.
@@ -234,7 +251,9 @@ export class BrowserJevTool implements AgentTool<typeof browserJevSchema, Browse
 		const details: BrowserJevDetails = { stepCount: 0, goal: params.goal, profile };
 		try {
 			if (!this.#tabs.has(tabName)) {
-				const kind = resolveBrowserKind({ action: "open", profile, fresh: params.fresh } as never, this.session);
+				const resolved = await resolveBrowserKind({ action: "open" }, this.session);
+				// A named profile is a Jev-level isolation: the Chromium it launches gets its own user-data-dir.
+				const kind = resolved.kind === "headless" ? { ...resolved, profile, fresh: params.fresh } : resolved;
 				const browser = await acquireBrowser(kind, { cwd: this.session.cwd, signal });
 				const acquired = await acquireTab(tabName, browser, {
 					timeoutMs,

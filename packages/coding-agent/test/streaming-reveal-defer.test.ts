@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
+import { signal } from "@oh-my-pi/pi-tui";
 import {
 	STREAMING_REVEAL_FRAME_MS,
 	StreamingRevealController,
@@ -37,26 +38,24 @@ function textAt(message: AssistantMessage, index: number): string {
 	return block.text;
 }
 
-class RecordingComponent {
-	messages: AssistantMessage[] = [];
-
-	render(_width: number): readonly string[] {
-		return [];
-	}
-
-	updateContent(message: AssistantMessage, opts?: { transient?: boolean }): void {
-		this.messages.push(message);
-		void opts;
-	}
+/** A reveal target that records every message the controller renders into it. */
+function makeRecordingComponent() {
+	const messages: AssistantMessage[] = [];
+	const message = signal<AssistantMessage | undefined>(undefined);
+	const set = message.set;
+	message.set = (next: AssistantMessage | undefined) => {
+		if (next) messages.push(next);
+		set(next);
+	};
+	return { messages, message, transient: signal(false) };
 }
 
-function makeController(options: { smooth?: boolean; hideThinking?: boolean; requestRender?: () => void } = {}) {
-	const component = new RecordingComponent();
+function makeController(options: { smooth?: boolean; hideThinking?: boolean } = {}) {
+	const component = makeRecordingComponent();
 	const controller = new StreamingRevealController({
 		getSmoothStreaming: () => options.smooth ?? true,
 		getHideThinkingBlock: () => options.hideThinking ?? false,
 		getProseOnlyThinking: () => true,
-		requestRender: options.requestRender ?? (() => {}),
 	});
 	return { component, controller };
 }
@@ -68,8 +67,7 @@ describe("streaming reveal deferred target updates", () => {
 
 	test("defers smooth setTarget rebuilds while the reveal timer is animating", () => {
 		vi.useFakeTimers();
-		const requestRender = vi.fn();
-		const { component, controller } = makeController({ requestRender });
+		const { component, controller } = makeController();
 
 		controller.begin(component, makeMessage([{ type: "text", text: "abc" }]), false);
 		const postBeginUpdates = component.messages.length;
@@ -79,13 +77,11 @@ describe("streaming reveal deferred target updates", () => {
 		controller.setTarget(makeMessage([{ type: "text", text: "abcdefghijkl" }]), false);
 
 		expect(component.messages).toHaveLength(postBeginUpdates);
-		expect(requestRender).not.toHaveBeenCalled();
 
 		vi.advanceTimersByTime(STREAMING_REVEAL_FRAME_MS);
 
 		expect(component.messages).toHaveLength(postBeginUpdates + 1);
 		expect(textAt(component.messages.at(-1)!, 0)).toBe("abc");
-		expect(requestRender).toHaveBeenCalledTimes(1);
 	});
 
 	test("reveals the full target text after enough throttled ticks", () => {
@@ -102,8 +98,7 @@ describe("streaming reveal deferred target updates", () => {
 
 	test("passes unsliced messages through synchronously when smoothing is disabled", () => {
 		vi.useFakeTimers();
-		const requestRender = vi.fn();
-		const { component, controller } = makeController({ smooth: false, requestRender });
+		const { component, controller } = makeController({ smooth: false });
 		const first = makeMessage([{ type: "text", text: "chunk" }]);
 		const second = makeMessage([{ type: "text", text: "chunky" }]);
 
@@ -117,21 +112,19 @@ describe("streaming reveal deferred target updates", () => {
 		expect(textAt(component.messages[0]!, 0)).toBe("chunk");
 		expect(textAt(component.messages[1]!, 0)).toBe("chunky");
 		expect(component.messages).toHaveLength(updates);
-		expect(requestRender).not.toHaveBeenCalled();
 	});
 
 	test("renders fully revealed tool-call boundaries synchronously on begin and setTarget", () => {
 		vi.useFakeTimers();
-		const requestRender = vi.fn();
 		const beginMessage = makeMessage([{ type: "text", text: "before tool" }]);
-		const beginCase = makeController({ requestRender });
+		const beginCase = makeController();
 
 		beginCase.controller.begin(beginCase.component, beginMessage, true);
 
 		expect(beginCase.component.messages).toHaveLength(1);
 		expect(textAt(beginCase.component.messages[0], 0)).toBe("before tool");
 
-		const setTargetCase = makeController({ requestRender });
+		const setTargetCase = makeController();
 		const toolTarget = makeMessage([{ type: "text", text: "snap now" }]);
 		setTargetCase.controller.begin(setTargetCase.component, makeMessage([{ type: "text", text: "" }]), false);
 		const beforeToolUpdates = setTargetCase.component.messages.length;
@@ -143,6 +136,5 @@ describe("streaming reveal deferred target updates", () => {
 		expect(afterToolUpdates).toBe(beforeToolUpdates + 1);
 		expect(textAt(setTargetCase.component.messages.at(-1)!, 0)).toBe("snap now");
 		expect(setTargetCase.component.messages).toHaveLength(afterToolUpdates);
-		expect(requestRender).not.toHaveBeenCalled();
 	});
 });

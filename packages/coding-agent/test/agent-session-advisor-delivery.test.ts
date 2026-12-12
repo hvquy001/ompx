@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import { Agent, type AgentTool, type AgentToolResult } from "@oh-my-pi/pi-agent-core";
+import { Agent, type AgentTool, type AgentToolContext, type AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import type { Message, TextContent } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -17,15 +17,13 @@ import { fixedAdvisorTools } from "./helpers/agent-session-setup";
 const ADVISOR_NOTE = "Both tools must settle before this concern is considered.";
 const SKIPPED_TOOL_RESULT = "Skipped due to queued user message";
 const TAIL_ADVISOR_NOTE = "Re-check the final answer before declaring the run complete.";
-type MessageBlock = Exclude<Message["content"], string>[number];
 
 function messageText(message: Message): string {
 	if (!("content" in message)) return "";
 	if (typeof message.content === "string") return message.content;
-	return Array.from(message.content)
-		.filter((part): part is Extract<MessageBlock, { type: "text" }> => part.type === "text")
-		.map(part => part.text)
-		.join("\n");
+	const texts: string[] = [];
+	for (const part of message.content) if (part.type === "text") texts.push(part.text);
+	return texts.join("\n");
 }
 
 function toolResultText(event: Extract<AgentSessionEvent, { type: "tool_execution_end" }>): string {
@@ -69,7 +67,6 @@ describe("AgentSession advisor delivery during a tool batch", () => {
 			description: "Waits at a deterministic gate",
 			parameters: noArgs,
 			intent: "omit",
-			concurrency: "exclusive",
 			async execute() {
 				executions.push("first_gate");
 				firstToolStarted.resolve();
@@ -83,8 +80,9 @@ describe("AgentSession advisor delivery during a tool batch", () => {
 			description: "Records that the remainder of the batch ran",
 			parameters: noArgs,
 			intent: "omit",
-			concurrency: "exclusive",
-			async execute() {
+			async execute(_id, _params, _signal, _onUpdate, context) {
+				// The calls of one message start together; run after the gated call settles, as an exclusive tool did.
+				await context?.toolCall?.earlierSettled?.(() => true);
 				executions.push("second_probe");
 				return { content: [{ type: "text", text: "second complete" }] };
 			},
@@ -125,6 +123,8 @@ describe("AgentSession advisor delivery during a tool batch", () => {
 				messages: [],
 			},
 			streamFn: mainMock.stream,
+			// Hands each tool its batch position, so `second_probe` can wait on the calls before it.
+			getToolContext: toolCall => ({ toolCall }) as AgentToolContext,
 			convertToLlm,
 		});
 		const settings = Settings.isolated({

@@ -16,7 +16,8 @@ import { disableAnnotateHttp, enableAnnotateHttp } from "../../tools/browser/ann
 import { AgentSession, type AgentSessionConfig, type AgentSessionEvent } from "../agent-session";
 import type { AuthStorage } from "../auth-storage";
 import type { SessionManager } from "../session-manager";
-import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../compaction-methods";
+import type { CompactionMethod } from "../compaction/types";
+import { DEFAULT_COMPACTION_METHOD_ORDER } from "../compaction/registry";
 
 const model = buildModel({
 	id: "test-model",

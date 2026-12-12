@@ -14,44 +14,17 @@ import {
 import type { BuiltinSlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 
-describe("/loop slash command", () => {
-	test("accepts a sleep interval and optional iteration limit", async () => {
-		const handleLoopCommand = vi.fn(async (_args?: string) => undefined);
-		const runtime = {
-			ctx: { handleLoopCommand, editor: { setText: vi.fn() } },
-		} as unknown as BuiltinSlashCommandRuntime;
-		const result = await executeBuiltinSlashCommand("/loop 10s 3", runtime);
-
-		expect(result).toBe(true);
-		expect(handleLoopCommand).toHaveBeenCalledWith("10s 3");
-	});
-
-	test("forwards a bare limit argument verbatim", async () => {
-		const handleLoopCommand = vi.fn(async (_args?: string) => undefined);
-		const runtime = {
-			ctx: { handleLoopCommand, editor: { setText: vi.fn() } },
-		} as unknown as BuiltinSlashCommandRuntime;
-		const result = await executeBuiltinSlashCommand("/loop 10min", runtime);
-
-		expect(result).toBe(true);
-		expect(handleLoopCommand).toHaveBeenCalledWith("10min");
-	});
-
-	test("forwards the full residual and propagates the inline prompt for submission", async () => {
-		// The dispatcher must hand the entire `<limit> <prompt>` string to
-		// handleLoopCommand (the parser, not the dispatcher, splits limit vs prompt)
-		// and surface the returned inline prompt so input-controller submits it.
-		const handleLoopCommand = vi.fn(async (_args?: string) => "fix the failing tests");
-		const setText = vi.fn();
-		const runtime = {
-			ctx: { handleLoopCommand, editor: { setText } },
-		} as unknown as BuiltinSlashCommandRuntime;
-		const result = await executeBuiltinSlashCommand("/loop 10m fix the failing tests", runtime);
-
-		expect(handleLoopCommand).toHaveBeenCalledWith("10m fix the failing tests");
-		expect(result).toBe("fix the failing tests");
-		expect(setText).toHaveBeenCalledWith("");
-	});
+test.each([
+	["10s 3", undefined, true],
+	["10min", undefined, true],
+	["10m fix the tests", "fix the tests", "fix the tests"],
+] as const)("forwards the full /loop residual %s", async (residual, prompt, result) => {
+	const handleLoopCommand = vi.fn(async (_args?: string) => prompt);
+	const clearDraft = vi.fn();
+	const runtime = { ctx: { handleLoopCommand, composer: { clearDraft } } } as unknown as BuiltinSlashCommandRuntime;
+	expect(await executeBuiltinSlashCommand(`/loop ${residual}`, runtime)).toBe(result);
+	expect(handleLoopCommand).toHaveBeenCalledWith(residual);
+	if (prompt) expect(clearDraft).toHaveBeenCalledWith({ recall: false });
 });
 
 describe("loop argument parsing", () => {
@@ -227,6 +200,61 @@ describe("loop runtime", () => {
 		expect(consumeLoopIteration(runtime)).toBe(true);
 		expect(consumeLoopIteration(runtime)).toBe(true);
 		expect(consumeLoopIteration(runtime)).toBe(true);
+	});
+});
+
+const interval = (intervalMs: number, iterations?: number) => ({
+	intervalMs,
+	...(iterations === undefined ? {} : { iterations }),
+});
+const condition = (command: string, until = true) => ({ command, until });
+
+describe("loop condition and inline prompt parsing", () => {
+	test.each([
+		["   ", { limit: interval(800) }],
+		["10", { limit: interval(800, 10) }],
+		["10min", { limit: interval(600_000) }],
+		["1h30m", { limit: interval(5_400_000) }],
+		["5 fix the bug", { limit: interval(800, 5), prompt: "fix the bug" }],
+		["keep going --until it works", { limit: interval(800), prompt: "keep going --until it works" }],
+		[
+			"20 --until 'bun test' fix the tests",
+			{ limit: interval(800, 20), condition: condition("bun test"), prompt: "fix the tests" },
+		],
+		["--while 'test -f GO'", { limit: interval(800), condition: condition("test -f GO", false) }],
+		["--until='bun test'", { limit: interval(800), condition: condition("bun test") }],
+		["--until true keep going", { limit: interval(800), condition: condition("true"), prompt: "keep going" }],
+		["--until '--foo'", { limit: interval(800), condition: condition("--foo") }],
+		['10 minutes --until "a  b" go', { limit: interval(600_000), condition: condition("a  b"), prompt: "go" }],
+		['10m --until "a  b" go', { limit: interval(600_000), condition: condition("a  b"), prompt: "go" }],
+		[
+			`--until "node -e \\"process.exit(0)\\"" fix it`,
+			{ limit: interval(800), condition: condition('node -e "process.exit(0)"'), prompt: "fix it" },
+		],
+		[
+			"--until 'bun test'\nfix the tests",
+			{ limit: interval(800), condition: condition("bun test"), prompt: "fix the tests" },
+		],
+	] as const)("parses %s", (args, expected) => {
+		expect(parseLoopArgs(args)).toEqual(expected);
+	});
+
+	test.each([
+		["0", "Loop iteration count must be a positive integer."],
+		["-1", "Usage: /loop"],
+		["10fortnights", "Loop sleep time unit must be milliseconds, seconds, minutes, or hours."],
+		["--until --while 'bun test'", "needs a shell command"],
+		["--until -f GO", "needs a shell command"],
+		["--until", "needs a shell command"],
+		["--until ''", "needs a shell command"],
+		["--until 'bun test", "--until has an unterminated quote."],
+		["--until 'a' --while 'b'", "Use only one of --while or --until."],
+		["--untl 'bun test'", "Unknown /loop flag --untl"],
+		["--until-ish 'bun test'", "Unknown /loop flag --until-ish"],
+		["--until123 fix", "Unknown /loop flag --until123"],
+		["--until, keep going", "Unknown /loop flag --until,"],
+	] as const)("rejects %s", (args, error) => {
+		expect(parseLoopArgs(args)).toContain(error);
 	});
 });
 

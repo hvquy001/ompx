@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgMemoryIdleTrimEnabled, cfgMemoryIdleTrimMcp, cfgMemoryIdleTrimSeconds } from "../../src/session/settings";
-import { TAB_GROUPS } from "@oh-my-pi/pi-tui/overlays/settings-defs";
+import { TAB_GROUPS } from "../../src/config/settings-defs";
 
 describe("memory idle trim settings", () => {
 	beforeEach(async () => {

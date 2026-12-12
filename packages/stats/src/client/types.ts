@@ -19,6 +19,7 @@ import type {
 	ModelPerformancePoint,
 	ModelStats,
 	ModelTimeSeriesPoint,
+	SideChannelStats,
 	TimeBudgetDashboardStats,
 	TimeSeriesPoint,
 } from "../shared-types";
@@ -32,6 +33,7 @@ export interface Usage {
 	cacheWrite: number;
 	totalTokens: number;
 	premiumRequests?: number;
+	aiu?: { nano: number };
 	cost: {
 		input: number;
 		output: number;
@@ -64,11 +66,12 @@ export interface RequestDetails extends MessageStats {
 	output: unknown;
 }
 
-export type TimeRange = "1h" | "24h" | "7d" | "30d" | "90d" | "all";
+export type TimeRange = "1h" | "24h" | "2d" | "3d" | "7d" | "30d" | "90d" | "all";
 
 export interface OverviewStats {
 	overall: AggregatedStats;
 	byAgentType: AgentTypeStats[];
+	bySideChannel: SideChannelStats[];
 	timeSeries: TimeSeriesPoint[];
 	timeBudgets: TimeBudgetDashboardStats;
 }

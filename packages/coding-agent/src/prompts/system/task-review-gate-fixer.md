@@ -10,11 +10,11 @@ diff. Resolve the blockers in place; the gate will re-review your changes.
 {{assignment}}
 </assignment>
 
-{{#if description}}
+{% if description %}
 ### Task Description
 
 {{description}}
-{{/if}}
+{% endif %}
 
 ### Reviewer Verdict
 
@@ -22,28 +22,30 @@ diff. Resolve the blockers in place; the gate will re-review your changes.
 - Confidence: {{summary.confidence}}
 - Explanation: {{summary.explanation}}
 
-### Blocking Findings ({{len blockingFindings}})
+### Blocking Findings ({{ blockingFindings | length }})
 
-{{#if blockingFindings.length}}
-{{#list blockingFindings join="\n\n"}}
-#### P{{priority}} — {{title}}
+{% if blockingFindings %}
+{% for item in blockingFindings %}
+#### P{{item.priority}} — {{item.title}}
 
-- File: `{{file_path}}` (lines {{line_start}}-{{line_end}})
-- Confidence: {{confidence}}
+- File: `{{item.file_path}}` (lines {{item.line_start}}-{{item.line_end}})
+- Confidence: {{item.confidence}}
 
-{{body}}
-{{/list}}
-{{else}}
+{{item.body}}
+{% if not loop.last %}
+
+{% endif %}{% endfor %}
+{% else %}
 _No blocking findings were forwarded; if you see this section empty, stop and yield without edits._
-{{/if}}
+{% endif %}
 
-{{#if nonBlockingFindings.length}}
+{% if nonBlockingFindings %}
 ### Non-Blocking Findings (informational, do NOT fix)
 
-{{#list nonBlockingFindings prefix="- " join="\n"}}
-P{{priority}} `{{file_path}}:{{line_start}}-{{line_end}}` — {{title}}
-{{/list}}
-{{/if}}
+{% for item in nonBlockingFindings %}- P{{item.priority}} `{{item.file_path}}:{{item.line_start}}-{{item.line_end}}` — {{item.title}}
+{% if not loop.last %}
+{% endif %}{% endfor %}
+{% endif %}
 
 ### Iteration {{iteration}} of {{maxIterations}}
 

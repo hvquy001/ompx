@@ -147,6 +147,23 @@ async function createHarness(
 		process.cwd(),
 		SessionManager.inMemory(),
 		{} as ModelRegistry,
+		undefined,
+		undefined,
+		undefined,
+		{
+			getSnapshot: () => ({
+				running: Array.from({ length: asyncRunning }, (_, index) => ({
+					id: `job-${index}`,
+					type: "bash" as const,
+					status: "running" as const,
+					label: `job ${index}`,
+					startTime: 0,
+				})),
+				recent: [],
+				delivery: { queued: deliveryQueued, delivering: deliveryDelivering, pendingJobIds: [] },
+			}),
+			cancel: () => false,
+		},
 	);
 	runner.initialize(
 		{
@@ -169,23 +186,14 @@ async function createHarness(
 			compact: async () => {},
 			getModel: () => undefined,
 			isIdle: () => idle,
-			getAsyncJobSnapshot: () => ({
-				running: Array.from({ length: asyncRunning }, (_, index) => ({
-					id: `job-${index}`,
-					type: "bash" as const,
-					status: "running" as const,
-					label: `job ${index}`,
-					startTime: 0,
-				})),
-				recent: [],
-				delivery: { queued: deliveryQueued, delivering: deliveryDelivering, pendingJobIds: [] },
-			}),
 			getGoalModeState: () => undefined,
 			abort: () => {},
 			hasPendingMessages: () => pending,
 			hasPendingAgentWork: () => pendingAgentWork,
 			shutdown: () => {},
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		},
 		undefined,
 		options.hasUI === false ? undefined : ({} as never),
@@ -511,10 +519,14 @@ describe("native Herdr agent state extension", () => {
 		await harness.runner.emit({
 			type: "tool_approval_requested",
 			sessionId: "session-1",
+			approvalId: "approval-id-1",
 			toolCallId: "approval-1",
 			toolName: "bash",
 			reason: "dangerous command",
 			approvalMode: "always-ask",
+			prompt: { full: "dangerous command", compact: "dangerous command" },
+			safetyChecks: false,
+			answerable: true,
 		});
 		await flushTimers();
 
@@ -525,9 +537,11 @@ describe("native Herdr agent state extension", () => {
 		await harness.runner.emit({
 			type: "tool_approval_resolved",
 			sessionId: "session-1",
+			approvalId: "approval-id-1",
 			toolCallId: "approval-1",
 			toolName: "bash",
 			approved: true,
+			by: "local",
 		});
 		await flushTimers();
 
@@ -542,10 +556,14 @@ describe("native Herdr agent state extension", () => {
 		await harness.runner.emit({
 			type: "tool_approval_requested",
 			sessionId: "session-1",
+			approvalId: "approval-id-after-end",
 			toolCallId: "approval-after-end",
 			toolName: "bash",
 			reason: "dangerous command",
 			approvalMode: "always-ask",
+			prompt: { full: "dangerous command", compact: "dangerous command" },
+			safetyChecks: false,
+			answerable: true,
 		});
 		await flushTimers();
 

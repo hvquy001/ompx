@@ -4,14 +4,14 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 
 function createRuntime() {
 	const restart = vi.fn(async () => {});
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 	return {
 		restart,
-		setText,
+		clearDraft,
 		runtime: {
 			ctx: {
 				restart,
-				editor: { setText } as unknown as InteractiveModeContext["editor"],
+				composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 			} as unknown as InteractiveModeContext,
 			handleBackgroundCommand: () => {},
 		},
@@ -26,6 +26,6 @@ describe("/restart slash command", () => {
 
 		expect(handled).toBe(true);
 		expect(harness.restart).toHaveBeenCalledTimes(1);
-		expect(harness.setText).not.toHaveBeenCalled();
+		expect(harness.clearDraft).not.toHaveBeenCalled();
 	});
 });

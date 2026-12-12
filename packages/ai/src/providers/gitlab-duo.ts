@@ -3,7 +3,7 @@ import { apiRouteFor } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { requireSupportedEffort } from "@oh-my-pi/pi-catalog/model-thinking";
 import { getGitLabDuoModels, resolveGitLabDuoModelIdentity } from "@oh-my-pi/pi-catalog/provider-models";
 import * as AIError from "../error";
-import { ANTHROPIC_THINKING, mapAnthropicToolChoice } from "../stream";
+import { ANTHROPIC_THINKING, mapAnthropicToolChoice, standardEffort } from "../stream";
 import type { Api, Context, FetchImpl, Model, ModelSpec, SimpleStreamOptions } from "../types";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { createProviderErrorMessage } from "./error-message";
@@ -132,8 +132,9 @@ export function streamGitLabDuo(
 			// thinking budget. The OpenAI routes take the flags themselves, mirroring
 			// mapOptionsForApi(), and keep the requested effort for their own
 			// off/fallback handling.
-			const reasoningEffort =
-				options.reasoning && model.reasoning ? requireSupportedEffort(model, options.reasoning) : undefined;
+			const reasoningEffort = standardEffort(
+				options.reasoning && model.reasoning ? requireSupportedEffort(model, options.reasoning) : undefined,
+			);
 			const anthropicReasoningEffort =
 				options.disableReasoning || options.forceReasoningOff ? undefined : reasoningEffort;
 
@@ -171,6 +172,7 @@ export function streamGitLabDuo(
 								onPayload: options.onPayload,
 								onResponse: options.onResponse,
 								onSseEvent: options.onSseEvent,
+								onProviderRetry: options.onProviderRetry,
 								fetch: options.fetch,
 								thinkingEnabled: Boolean(anthropicReasoningEffort) && model.reasoning,
 								thinkingBudgetTokens: anthropicReasoningEffort
@@ -213,6 +215,7 @@ export function streamGitLabDuo(
 									onPayload: options.onPayload,
 									onResponse: options.onResponse,
 									onSseEvent: options.onSseEvent,
+									onProviderRetry: options.onProviderRetry,
 									fetch: options.fetch,
 									reasoning: reasoningEffort,
 									disableReasoning: options.disableReasoning,
@@ -251,6 +254,7 @@ export function streamGitLabDuo(
 									onPayload: options.onPayload,
 									onResponse: options.onResponse,
 									onSseEvent: options.onSseEvent,
+									onProviderRetry: options.onProviderRetry,
 									fetch: options.fetch,
 									reasoning: reasoningEffort,
 									// OpenAICompletionsOptions carries no forceReasoningOff; fold it

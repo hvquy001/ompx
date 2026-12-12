@@ -23,6 +23,7 @@ import * as exportTtsrSettings from "../export/ttsr-settings";
 import * as editSettings from "../edit/settings";
 import * as toolsSettings from "../tools/settings";
 import * as sandboxSettings from "../sandbox/settings";
+import * as sshSettings from "../ssh/settings";
 import * as lspSettings from "../lsp/settings";
 import * as execSettings from "../exec/settings";
 import * as evalSettings from "../eval/settings";
@@ -42,6 +43,7 @@ import * as feedbackSettings from "../feedback/settings";
 import * as ircSettings from "../irc/settings";
 import * as remoteConfigSettings from "../remote-config/settings";
 import * as ghidraSettings from "../ghidra/settings";
+import * as binjaSettings from "../binja/settings";
 import * as mcpSettings from "../mcp/settings";
 import * as blobBrokerSettings from "../blob-broker/settings";
 import * as secretsSettings from "../secrets/settings";
@@ -55,6 +57,7 @@ import * as commitSettings from "../commit/settings";
 import * as cliGcSettings from "../cli/gc-settings";
 import * as telemetrySettings from "../telemetry-settings";
 import * as spotlightSettings from "../spotlight/settings";
+import * as perfSettings from "../perf/settings";
 import * as auxiliaryModelPolicy from "./auxiliary-model-policy";
 import * as agoraSettings from "../agora/settings";
 
@@ -80,6 +83,7 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	editSettings,
 	toolsSettings,
 	sandboxSettings,
+	sshSettings,
 	lspSettings,
 	execSettings,
 	evalSettings,
@@ -97,6 +101,7 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	idaSettings,
 	codegraphSettings,
 	ghidraSettings,
+	binjaSettings,
 	mcpSettings,
 	ircSettings,
 	blobBrokerSettings,
@@ -108,6 +113,7 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	commitSettings,
 	cliGcSettings,
 	spotlightSettings,
+	perfSettings,
 	auxiliaryModelPolicy,
 	agoraSettings,
 ];

@@ -7,27 +7,26 @@
  */
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import type { EditStore } from "@oh-my-pi/pi-natives";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { AudioError, formatAudioDetails, prepareAudioContent } from "./audio";
+import { audioMimeForPath, isAudioPath } from "./audio-preview";
+import type { EditStore } from "@oh-my-pi/pi-natives";
 import { countNewlines, formatAge, formatBytes, isProbablyBinary, readImageMetadata } from "@oh-my-pi/pi-utils";
-import {
-	formatHashlineHeader,
-	formatNumberedLines,
-	splitAddressableFileLines,
-} from "@oh-my-pi/pi-tui/tools/hashline-format";
+import { splitMentionNamespace } from "../autocomplete/mentions/parse";
 import { normalizeToLF } from "../edit/normalize";
 import type { FileMentionMessage } from "../session/messages";
+import { formatHashlineHeader, formatNumberedLines, splitAddressableFileLines } from "../tools/hashline-format";
+import { resolveReadPath } from "../tools/path-utils";
 import {
 	DEFAULT_MAX_BYTES,
 	formatHeadTruncationNotice,
 	truncateHead,
 	truncateHeadBytes,
-} from "@oh-my-pi/pi-tui/tools/streaming-output";
-import { resolveReadPath } from "../tools/path-utils";
+} from "../tools/streaming-output";
 import { formatDimensionNote, resizeImage } from "./image-resize";
-import { VideoError, buildVideoContactSheetPng, formatVideoDetails, probeVideo, videoMimeForPath } from "./video";
 import { CONVERTIBLE_EXTENSIONS, convertFileWithMarkit } from "./markit";
-import { createVideoPreviewImage, isVideoPath } from "@oh-my-pi/pi-tui/prompt/video";
+import { VideoError, buildVideoContactSheetPng, formatVideoDetails, probeVideo, videoMimeForPath } from "./video";
+import { createVideoPreviewImage, isVideoPath } from "./video-preview";
 
 /** Regex to match @filepath patterns in text */
 const FILE_MENTION_REGEX = /@(?:"([^"]+)"|'([^']+)'|([^\s@]+))/g;
@@ -44,14 +43,6 @@ const MAX_AUTO_READ_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
 function isMentionBoundary(text: string, index: number): boolean {
 	if (index === 0) return true;
 	return MENTION_BOUNDARY_REGEX.test(text[index - 1]);
-}
-
-function sanitizeMentionPath(rawPath: string): string | null {
-	let cleaned = rawPath.trim();
-	cleaned = cleaned.replace(LEADING_PUNCTUATION_REGEX, "");
-	cleaned = cleaned.replace(TRAILING_PUNCTUATION_REGEX, "");
-	cleaned = cleaned.trim();
-	return cleaned.length > 0 ? cleaned : null;
 }
 
 type WorkspaceMentionRoot = {
@@ -111,7 +102,7 @@ function resolveWorkspaceScopedMention(
  */
 async function resolveMentionPathWithinRoot(filePath: string, cwd: string): Promise<string | null> {
 	try {
-		return (await pathExists(resolveReadPath(filePath, cwd))) ? filePath : null;
+		return (await pathExists(await resolveReadPath(filePath, cwd))) ? filePath : null;
 	} catch {
 		return null;
 	}
@@ -126,7 +117,7 @@ async function resolveMentionPath(
 	if (scoped) {
 		const resolvedRelativePath = await resolveMentionPathWithinRoot(scoped.query, scoped.rootPath);
 		if (!resolvedRelativePath) return null;
-		const absolutePath = path.resolve(resolveReadPath(resolvedRelativePath, scoped.rootPath));
+		const absolutePath = path.resolve(await resolveReadPath(resolvedRelativePath, scoped.rootPath));
 		if (!isInsideRoot(scoped.rootPath, absolutePath)) return null;
 
 		const normalizedRelative = resolvedRelativePath.replaceAll("\\", "/");
@@ -138,7 +129,7 @@ async function resolveMentionPath(
 
 	const resolvedPath = await resolveMentionPathWithinRoot(filePath, cwd);
 	if (!resolvedPath) return null;
-	return { displayPath: resolvedPath, absolutePath: path.resolve(resolveReadPath(resolvedPath, cwd)) };
+	return { displayPath: resolvedPath, absolutePath: path.resolve(await resolveReadPath(resolvedPath, cwd)) };
 }
 
 interface TextOutput {
@@ -244,23 +235,24 @@ async function buildDirectoryListing(absolutePath: string): Promise<{ output: st
 
 /** Extract all @filepath mentions from text */
 export function extractFileMentions(text: string): string[] {
-	const matches = [...text.matchAll(FILE_MENTION_REGEX)];
-	const mentions: string[] = [];
+	const mentions = new Set<string>();
 
-	for (const match of matches) {
+	for (const match of text.matchAll(FILE_MENTION_REGEX)) {
 		const index = match.index ?? 0;
 		if (!isMentionBoundary(text, index)) continue;
 
 		const rawPath = match[1] ?? match[2] ?? match[3];
 		if (!rawPath) continue;
 
-		const cleaned = match[1] !== undefined || match[2] !== undefined ? rawPath.trim() : sanitizeMentionPath(rawPath);
-		if (!cleaned) continue;
-
-		mentions.push(cleaned);
+		const quoted = match[1] !== undefined || match[2] !== undefined;
+		const body = quoted ? rawPath.trim() : rawPath.replace(LEADING_PUNCTUATION_REGEX, "");
+		// Check before stripping trailing punctuation, which would turn a bare `@s:` into `@s`.
+		if (splitMentionNamespace(body).namespace === "s") continue;
+		const cleaned = quoted ? body : body.replace(TRAILING_PUNCTUATION_REGEX, "").trim();
+		if (cleaned) mentions.add(cleaned);
 	}
 
-	return [...new Set(mentions)];
+	return [...mentions];
 }
 
 /**
@@ -271,6 +263,10 @@ export interface FileMentionOptions {
 	autoResizeImages?: boolean;
 	useHashLines?: boolean;
 	snapshotStore?: EditStore;
+	keepMediaFile?: (
+		absolutePath: string,
+		kind: "video" | "audio",
+	) => Promise<{ url: string; filePath: string } | undefined>;
 	signal?: AbortSignal;
 	workspaceRoots?: readonly WorkspaceMentionRoot[];
 }
@@ -288,12 +284,12 @@ export async function generateFileMentionMessages(
 
 	for (const filePath of filePaths) {
 		if (options?.signal?.aborted) return [];
-		const resolvedPath = await resolveMentionPath(filePath, cwd, options?.workspaceRoots);
-		if (!resolvedPath) {
+		const resolved = await resolveMentionPath(filePath, cwd, options?.workspaceRoots);
+		if (!resolved) {
 			continue;
 		}
-		const absolutePath = resolvedPath.absolutePath;
-		const displayPath = resolvedPath.displayPath;
+		const absolutePath = resolved.absolutePath;
+		const displayPath = resolved.displayPath;
 		try {
 			const stat = await Bun.file(absolutePath).stat();
 			if (stat.isDirectory()) {
@@ -341,10 +337,61 @@ export async function generateFileMentionMessages(
 				continue;
 			}
 
+			if (isAudioPath(absolutePath)) {
+				try {
+					const kept = await options?.keepMediaFile?.(absolutePath, "audio");
+					const prepared = await prepareAudioContent(absolutePath, {
+						signal: options?.signal,
+						sourcePath: kept?.url ?? absolutePath,
+					});
+					const details = formatAudioDetails(
+						displayPath,
+						prepared.meta,
+						stat.size,
+						audioMimeForPath(absolutePath),
+					);
+					files.push({
+						path: displayPath,
+						content: details,
+						audio: prepared.audio,
+					});
+				} catch (error) {
+					const reason = error instanceof AudioError ? error.message : "audio attachment failed";
+					files.push({
+						path: displayPath,
+						content: `(skipped auto-read: ${reason})`,
+						byteSize: stat.size,
+						skippedReason: "binary",
+					});
+				}
+				continue;
+			}
+
 			if (isVideoPath(absolutePath)) {
 				try {
-					const meta = await probeVideo(absolutePath);
-					const sheet = await buildVideoContactSheetPng(absolutePath, meta);
+					const meta = await probeVideo(absolutePath, options?.signal);
+					if (!meta.videoCodec && meta.audioCodec) {
+						const kept = await options?.keepMediaFile?.(absolutePath, "audio");
+						const prepared = await prepareAudioContent(absolutePath, {
+							signal: options?.signal,
+							sourcePath: kept?.url ?? absolutePath,
+							mimeType: audioMimeForPath(absolutePath),
+						});
+						const details = formatAudioDetails(
+							displayPath,
+							prepared.meta,
+							stat.size,
+							audioMimeForPath(absolutePath),
+						);
+						files.push({
+							path: displayPath,
+							content: details,
+							audio: prepared.audio,
+						});
+						continue;
+					}
+					const kept = await options?.keepMediaFile?.(absolutePath, "video");
+					const sheet = await buildVideoContactSheetPng(absolutePath, meta, options?.signal);
 					let image: ImageContent = { type: "image", data: sheet.png.data, mimeType: sheet.png.mimeType };
 					let dimensionNote: string | undefined;
 					if (autoResizeImages) {
@@ -356,11 +403,27 @@ export async function generateFileMentionMessages(
 							// Keep the extracted sheet when resize fails.
 						}
 					}
+					const sourcePath = kept?.url ?? absolutePath;
+					const videoId = `vid_m_${Bun.hash(sourcePath).toString(36).slice(0, 12)}`;
 					const details = formatVideoDetails(displayPath, meta, stat.size, videoMimeForPath(absolutePath));
 					files.push({
 						path: displayPath,
 						content: `${details}\nPreview grid: ${sheet.thumbs} frames (${sheet.cols}x${sheet.rows})${dimensionNote ? `\n${dimensionNote}` : ""}`,
-						image: createVideoPreviewImage(image, absolutePath),
+						image: createVideoPreviewImage(image, absolutePath, { keptPath: kept?.url, videoId }),
+						video: {
+							type: "video",
+							videoId,
+							sourcePath,
+							mimeType: videoMimeForPath(absolutePath) ?? "video/mp4",
+							preview: image,
+							metadata: {
+								...(meta.durationSec !== undefined ? { durationSeconds: meta.durationSec } : {}),
+								...(meta.width !== undefined ? { width: meta.width } : {}),
+								...(meta.height !== undefined ? { height: meta.height } : {}),
+								...(meta.fps !== undefined ? { sourceFps: meta.fps } : {}),
+								hasAudio: meta.audioCodec !== undefined,
+							},
+						},
 					});
 				} catch (error) {
 					const reason = error instanceof VideoError ? error.message : "video preview failed";

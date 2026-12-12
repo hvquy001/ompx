@@ -1,18 +1,17 @@
 import { describe, expect, it } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { getThemeByName } from "@oh-my-pi/pi-tui/theme";
+import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import {
 	buildDiscoverableToolSearchIndex,
 	type DiscoverableTool,
 	type DiscoverableToolSearchIndex,
 } from "@oh-my-pi/pi-coding-agent/tool-discovery/tool-index";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import {
-	renderSearchToolBm25Description,
-	SearchToolBm25Tool,
-	searchToolBm25Renderer,
-} from "@oh-my-pi/pi-coding-agent/tools/search-tool-bm25";
-import { sanitizeText } from "@oh-my-pi/pi-utils";
+import { renderSearchToolBm25Description, SearchToolBm25Tool } from "@oh-my-pi/pi-coding-agent/tools/search-tool-bm25";
+import { searchToolBm25Presenter } from "../../src/ui/tools/search-tool-bm25";
+import { ToolCall } from "../../src/ui/transcript/tool-block";
+import { plainToolRows } from "../ui/tools/screens";
 
 type DiscoveryToolSession = ToolSession & {
 	isMCPDiscoveryEnabled: () => boolean;
@@ -134,12 +133,18 @@ describe("SearchToolBm25Tool", () => {
 		]);
 	});
 
-	it("names the xd:// path of activated tools that mount as devices", async () => {
+	it("names the mounted tool command of activated tools that mount as commands", async () => {
 		const mountedNames = new Set<string>();
 		const session = createSession(discoverableTools, {
-			xdev: { tools: new Map(), mountedNames, builtInNames: new Set(["read", "write"]), isActive: () => true },
+			toolCommands: {
+				tools: new Map(),
+				mountedNames,
+				builtInNames: new Set(["read", "write"]),
+				isActive: () => true,
+			},
+			isToolActive: name => name === "bash",
 			activateDiscoveredMCPTools: async (toolNames: string[]) => {
-				// Only the GitHub issue tool mounts under xd://; the other stays a native tool.
+				// Only the GitHub issue tool mounts as a command; the other stays a native tool.
 				mountedNames.add("mcp__github_create_issue");
 				return toolNames;
 			},
@@ -150,7 +155,7 @@ describe("SearchToolBm25Tool", () => {
 		const content = result.content[0];
 		expect(content?.type === "text" ? JSON.parse(content.text) : undefined).toMatchObject({
 			activated_tools: ["mcp__github_create_issue", "mcp__github_list_pull_requests"],
-			mounted_devices: ["xd://mcp__github_create_issue"],
+			mounted_commands: ["mcp__github_create_issue"],
 		});
 	});
 
@@ -289,11 +294,22 @@ describe("renderSearchToolBm25Description", () => {
 	});
 });
 
-describe("searchToolBm25Renderer", () => {
-	it("falls back for persisted error and malformed detail payloads", async () => {
-		const theme = await getThemeByName("dark");
-		expect(theme).toBeDefined();
-		const uiTheme = theme!;
+describe("searchToolBm25Presenter", () => {
+	const env = staticEnvironment(loadThemeSync("dark"));
+
+	function rows(result: Parameters<ToolCall["updateResult"]>[0]): string {
+		const call = new ToolCall({
+			id: "bm25-1",
+			name: "search_tool_bm25",
+			presenter: searchToolBm25Presenter,
+			args: { query: "search" },
+		});
+		call.setExecutionStarted();
+		call.updateResult(result, false);
+		return plainToolRows(call, env, 200).join("\n");
+	}
+
+	it("falls back for persisted error and malformed detail payloads", () => {
 		const cases = [
 			{
 				content: [
@@ -312,14 +328,53 @@ describe("searchToolBm25Renderer", () => {
 		];
 
 		for (const result of cases) {
-			const rendered = searchToolBm25Renderer
-				.renderResult(result as never, { expanded: false, isPartial: false }, uiTheme)
-				.render(160)
-				.join("\n");
-			const plain = sanitizeText(rendered);
-
+			const plain = rows(result as never);
 			expect(plain).toContain("Tool Discovery");
 			expect(plain).toContain(result.content[0]!.text);
 		}
+	});
+
+	it("shows the counts and each match with its server and summary", () => {
+		const plain = rows({
+			content: [{ type: "text", text: "{}" }],
+			details: {
+				query: "slack",
+				limit: 8,
+				total_tools: 3,
+				activated_tools: ["mcp__slack_post_message"],
+				active_selected_tools: ["mcp__slack_post_message"],
+				tools: [
+					{
+						name: "mcp__slack_post_message",
+						label: "slack/post_message",
+						description: "Post a message to Slack",
+						server_name: "slack",
+						mcp_tool_name: "post_message",
+						schema_keys: ["channel"],
+						score: 1.25,
+					},
+				],
+			},
+		});
+		expect(plain).toContain("1 match");
+		expect(plain).toContain("3 total");
+		expect(plain).toContain("slack/post_message");
+		expect(plain).toContain("score 1.250");
+		expect(plain).toContain("Post a message to Slack");
+	});
+
+	it("says so when nothing matches", () => {
+		const plain = rows({
+			content: [{ type: "text", text: "{}" }],
+			details: {
+				query: "nothing",
+				limit: 8,
+				total_tools: 2,
+				activated_tools: [],
+				active_selected_tools: [],
+				tools: [],
+			},
+		});
+		expect(plain).toContain("No matching tools found.");
 	});
 });

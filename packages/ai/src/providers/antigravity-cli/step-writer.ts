@@ -4,6 +4,8 @@
  */
 import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type { PromptResponse } from "@oh-my-pi/pi-utils/acp";
+import type { FinalizeResult } from "../../error/finalize";
+import { applyFinalizeResult } from "../assistant-stream";
 import type { Api, AntigravityCliPayload, AssistantMessage, Model, ToolCall } from "../../types";
 import type { AssistantMessageEventStream } from "../../utils/event-stream";
 
@@ -121,13 +123,12 @@ export class StepWriter {
 	}
 
 	/** Fail once without allowing later ACP events to mutate the published result. */
-	fail(reason: "aborted" | "error", message: string): void {
+	fail(result: FinalizeResult): void {
 		if (this.done) return;
 		this.#endText();
 		this.#endThinking();
-		this.output.stopReason = reason;
-		this.output.errorMessage = message;
-		this.#stream.push({ type: "error", reason, error: this.output });
+		applyFinalizeResult(this.output, result);
+		this.#stream.push({ type: "error", reason: result.stopReason, error: this.output });
 	}
 
 	#endText(): void {

@@ -13,14 +13,22 @@ import {
 	createOAuthProvenance,
 	NO_AUTH_SENTINEL,
 	type ResolvedApiKey,
+	refreshReasonFor,
 	resolveAfterRotation,
 } from "../auth-retry";
 import type { AuthApiKeyOptions, AuthApiKeyResolution, AuthStorage } from "../auth-storage";
 import * as AIError from "../error";
-import { isUsageLimitOutcome } from "../error/rate-limit";
 import { classifyGatewayError, type GatewayErrorClassification } from "../error/gateway";
+import { isUsageLimitOutcome } from "../error/rate-limit";
 import { getProviderDefinition } from "../registry";
-import type { Api, FetchImpl, Model, Usage } from "../types";
+import {
+	type Api,
+	type FetchImpl,
+	type Model,
+	type ServiceTier,
+	serviceTierOffersByAccount,
+	type Usage,
+} from "../types";
 import type { ClientUsageIdentity } from "../usage";
 import type { AuthGatewayClientScope } from "./clients";
 import type { AuthGatewayServerOptions } from "./types";
@@ -54,7 +62,7 @@ export interface AuthGatewayRouteOptions {
 	 * dependency in `pi-ai`).
 	 */
 	resolveModel: ModelResolver;
-	/** Optional supplier for `/v1/models` listing. Returns the full model array. */
+	/** Optional supplier for the `/v1/models` and `/v1/pi/models` listings. Returns the full model array. */
 	listModels?: () => Iterable<Model<Api>>;
 	/** Providers the host does not serve; `/v1/usage` and `/v1/credentials/check` leave their accounts out. */
 	excludeProviders?: ReadonlySet<string>;
@@ -130,9 +138,11 @@ export function gatewayRequestLogFields(
  * Keep this selection snapshot intact even if another request replaces the
  * stored token before dispatch. Storage failures map through
  * {@link classifyGatewayError}; a provider without any credential is a 401
- * unless its catalog policy allows keyless requests. A pinned account
- * (`oauthAccount`, see {@link resolveGatewayAccountPin}) is strict: no other
- * account or key serves the request, and an unusable one is a 401 naming the pin.
+ * unless its catalog policy allows keyless requests. `serviceTier` is the tier
+ * the request asks for, so the credential is one that offers it when any does.
+ * A pinned account (`oauthAccount`, see {@link resolveGatewayAccountPin}) is
+ * strict: no other account or key serves the request, and an unusable one is a
+ * 401 naming the pin.
  */
 export async function resolveGatewayApiKeyWithOrigin(
 	opts: AuthGatewayCredentialOptions,
@@ -141,29 +151,27 @@ export async function resolveGatewayApiKeyWithOrigin(
 	signal: AbortSignal,
 	peer: string,
 	oauthAccount?: string,
+	serviceTier?: ServiceTier,
 ): Promise<AuthApiKeyResolution | GatewayErrorClassification> {
+	const provider = model.provider;
 	let resolution: AuthApiKeyResolution | undefined;
 	try {
 		// `preferOAuth` keeps the gateway on stored OAuth credentials (rotated
 		// through the broker) instead of silently falling back to a static
 		// config/env key: those are the credentials the broker holds and can
 		// revoke, and the ones the client's account identity is derived from.
-		resolution = await opts.storage.keys.withOrigin(
-			model.provider,
-			gatewayCredentialSessionId(opts, model, sessionId),
-			{
-				...modelKeyOptions(model, signal, oauthAccount),
-				preferOAuth: true,
-			},
-		);
+		resolution = await opts.storage.keys.withOrigin(provider, gatewayCredentialSessionId(opts, provider, sessionId), {
+			...modelKeyOptions(model, signal, serviceTier, oauthAccount),
+			preferOAuth: true,
+		});
 	} catch (error) {
 		const classified = classifyGatewayError(error);
-		logger.warn("auth-gateway getApiKey threw", { provider: model.provider, peer, error: classified.message });
+		logger.warn("auth-gateway getApiKey threw", { provider, peer, error: classified.message });
 		return classified;
 	}
 	if (resolution) return resolution;
 	// A keyless provider (catalog `allowsMissingApiKey`) carries the sentinel; its origin is the catalog config.
-	if (oauthAccount === undefined && getProviderDefinition(model.provider)?.allowsMissingApiKey) {
+	if (oauthAccount === undefined && getProviderDefinition(provider)?.allowsMissingApiKey) {
 		return { apiKey: NO_AUTH_SENTINEL, origin: { kind: "config" } };
 	}
 	return {
@@ -171,8 +179,57 @@ export async function resolveGatewayApiKeyWithOrigin(
 		type: "authentication_error",
 		message:
 			oauthAccount === undefined
-				? `No credential available for provider ${model.provider}`
-				: `No usable ${model.provider} OAuth account matches x-omp-account "${oauthAccount}"`,
+				? `No credential available for provider ${provider}`
+				: `No usable ${provider} OAuth account matches x-omp-account "${oauthAccount}"`,
+	};
+}
+
+/**
+ * {@link resolveGatewayApiKeyWithOrigin} for a route that carries no
+ * `x-omp-account` pin: the resolution still names its credential origin, which
+ * callers that only need the bearer ignore.
+ */
+export function resolveGatewayApiKey(
+	opts: AuthGatewayCredentialOptions,
+	model: Model<Api>,
+	sessionId: string,
+	signal: AbortSignal,
+	peer: string,
+	serviceTier?: ServiceTier,
+): Promise<AuthApiKeyResolution | GatewayErrorClassification> {
+	return resolveGatewayApiKeyWithOrigin(opts, model, sessionId, signal, peer, undefined, serviceTier);
+}
+
+/**
+ * Resolve the credential for a route that names a provider rather than a
+ * model (a service the provider's login authorizes). `keyOptions` carries the
+ * request's abort signal.
+ */
+export async function resolveGatewayProviderKey(
+	opts: AuthGatewayCredentialOptions,
+	provider: string,
+	sessionId: string,
+	peer: string,
+	keyOptions: AuthApiKeyOptions,
+): Promise<ResolvedApiKey | GatewayErrorClassification> {
+	let apiKey: ResolvedApiKey | undefined;
+	try {
+		apiKey = await opts.storage.keys.getWithCredential(
+			provider,
+			gatewayCredentialSessionId(opts, provider, sessionId),
+			keyOptions,
+		);
+	} catch (error) {
+		const classified = classifyGatewayError(error);
+		logger.warn("auth-gateway getApiKey threw", { provider, peer, error: classified.message });
+		return classified;
+	}
+	if (apiKey) return apiKey;
+	if (getProviderDefinition(provider)?.allowsMissingApiKey) return { apiKey: NO_AUTH_SENTINEL };
+	return {
+		status: 401,
+		type: "authentication_error",
+		message: `No credential available for provider ${provider}`,
 	};
 }
 
@@ -195,6 +252,7 @@ async function refreshGatewayApiKeyAfterAuthError(
 	signal: AbortSignal,
 	format: string,
 	peer: string,
+	serviceTier: ServiceTier | undefined,
 	oauthAccount: string | undefined,
 ): Promise<AuthApiKeyResolution | undefined> {
 	const rotation = await storage.limits.rotate(provider, sessionId, {
@@ -223,7 +281,7 @@ async function refreshGatewayApiKeyAfterAuthError(
 	const rotated: { resolution?: AuthApiKeyResolution } = {};
 	const resolveRotated = async (): Promise<AuthApiKeyResolution | undefined> => {
 		rotated.resolution = await storage.keys.withOrigin(provider, sessionId, {
-			...modelKeyOptions(model, signal, oauthAccount),
+			...modelKeyOptions(model, signal, serviceTier, oauthAccount),
 			preferOAuth: !poolExhausted,
 		});
 		return rotated.resolution;
@@ -237,12 +295,20 @@ async function refreshGatewayApiKeyAfterAuthError(
 
 /**
  * Request-scoped key options: usage ranking by model id, routing to accounts
- * discovery saw serve it, and the client's `oauthAccount` pin when it sent one.
+ * discovery saw serve it, a preference for those offering `serviceTier`, and the
+ * client's `oauthAccount` pin when it sent one.
  */
-function modelKeyOptions(model: Model<Api>, signal: AbortSignal, oauthAccount: string | undefined): AuthApiKeyOptions {
+function modelKeyOptions(
+	model: Model<Api>,
+	signal: AbortSignal,
+	serviceTier?: ServiceTier,
+	oauthAccount?: string,
+): AuthApiKeyOptions {
 	return {
 		modelId: model.id,
 		accountIds: model.accountAccess && Object.keys(model.accountAccess),
+		serviceTier,
+		serviceTierAccounts: serviceTierOffersByAccount(model, serviceTier),
 		signal,
 		oauthAccount,
 	};
@@ -275,7 +341,7 @@ export function buildGatewayApiKeyResolver(
 	opts: AuthGatewayCredentialOptions,
 	model: Model<Api>,
 	sessionId: string,
-	initialResolution: AuthApiKeyResolution,
+	initialResolution: ResolvedApiKey,
 	requestSignal: AbortSignal,
 	format: string,
 	peer: string,
@@ -297,7 +363,7 @@ export function buildGatewayApiKeyResolver(
 		onResolution?.(resolution);
 		return resolution;
 	};
-	return async ({ lastChance, error, signal, previousKey }) => {
+	return async ({ lastChance, error, signal, previousKey, serviceTier }) => {
 		if (initialResolution.apiKey === NO_AUTH_SENTINEL && initialResolution.credentialId === undefined) {
 			return error === undefined ? initialResolution : undefined;
 		}
@@ -315,12 +381,12 @@ export function buildGatewayApiKeyResolver(
 		if (!lastChance) {
 			const refreshed = await storage.keys.withOrigin(
 				model.provider,
-				gatewayCredentialSessionId(opts, model, sessionId),
+				gatewayCredentialSessionId(opts, model.provider, sessionId),
 				{
-					...modelKeyOptions(model, sig, oauthAccount),
+					...modelKeyOptions(model, sig, serviceTier, oauthAccount),
 					forceRefresh: true,
 					preferOAuth: true,
-					refreshReason: AIError.status(error) === 401 ? "auth-recovery" : undefined,
+					refreshReason: refreshReasonFor(error),
 					rejectedAccessToken,
 				},
 			);
@@ -329,13 +395,14 @@ export function buildGatewayApiKeyResolver(
 		const next = await refreshGatewayApiKeyAfterAuthError(
 			storage,
 			model,
-			gatewayCredentialSessionId(opts, model, sessionId),
+			gatewayCredentialSessionId(opts, model.provider, sessionId),
 			model.provider,
 			previousKey ?? lastResolution.apiKey,
 			error,
 			sig,
 			format,
 			peer,
+			serviceTier,
 			oauthAccount,
 		);
 		return select(next);
@@ -348,8 +415,8 @@ export function buildGatewayApiKeyResolver(
  * once per request, so a retry after the client's restriction is lifted fails
  * instead of resolving unrestricted.
  */
-function gatewayCredentialSessionId(opts: AuthGatewayCredentialOptions, model: Model<Api>, sessionId: string): string {
-	return opts.client?.credentialSessionId(model.provider, sessionId) ?? sessionId;
+function gatewayCredentialSessionId(opts: AuthGatewayCredentialOptions, provider: string, sessionId: string): string {
+	return opts.client?.credentialSessionId(provider, sessionId) ?? sessionId;
 }
 
 /**
@@ -375,19 +442,4 @@ export function recordGatewayUsage(
 		costUsd: usage.cost.total,
 		client,
 	});
-}
-
-/**
- * An `AbortController` that follows the inbound request's abort signal. Routes
- * abort it themselves when the response body is cancelled mid-stream, which
- * `req.signal` alone does not observe.
- */
-export function mirrorRequestAbort(req: Request): AbortController {
-	const controller = new AbortController();
-	if (req.signal.aborted) {
-		controller.abort(req.signal.reason);
-	} else {
-		req.signal.addEventListener("abort", () => controller.abort(req.signal.reason), { once: true });
-	}
-	return controller;
 }

@@ -5,7 +5,7 @@ import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import { type Api, Effort, type Model } from "@oh-my-pi/pi-ai";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgStartupQuiet } from "../src/modes/settings";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../src/ui/theme/service";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -13,6 +13,7 @@ import { TempDir } from "@oh-my-pi/pi-utils";
 import { ModelRegistry } from "../src/config/model-registry";
 import type { Goal } from "../src/goals/state";
 import { InteractiveMode } from "../src/modes/interactive-mode";
+import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 import type { OrchestratorModeState } from "../src/orchestrator-mode/state";
 import orchestratorModeActivePrompt from "../src/prompts/system/orchestrator-mode-active.md" with { type: "text" };
 import type { BuiltinToolLoadMode } from "../src/tools";
@@ -79,6 +80,7 @@ describe("InteractiveMode orchestrator mode", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let mode: InteractiveMode | undefined;
+	let terminal: ModeTerminal | undefined;
 	let session: AgentSession | undefined;
 
 	beforeAll(() => {
@@ -97,6 +99,9 @@ describe("InteractiveMode orchestrator mode", () => {
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		mode?.stop();
+		await mode?.shell.stop();
+		terminal?.dispose();
+		terminal = undefined;
 		await session?.dispose();
 		authStorage?.close();
 		tempDir?.removeSync();
@@ -185,7 +190,8 @@ describe("InteractiveMode orchestrator mode", () => {
 			builtInToolNames: Array.from(toolsByName.keys()),
 		});
 		session = createdSession;
-		mode = new InteractiveMode(createdSession, "test");
+		terminal = createModeTerminal();
+		mode = new InteractiveMode(createdSession, "test", undefined, undefined, undefined, undefined, terminal.frame);
 		return mode;
 	}
 

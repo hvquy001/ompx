@@ -1,10 +1,10 @@
-import { Container, Spacer, Text } from "@oh-my-pi/pi-tui";
+import { padTo, replaceTabs, wrap } from "@oh-my-pi/pi-tui/text/width";
 
 /**
  * Retractable /usage transcript block. Rows already committed to native
  * scrollback are immutable history; only the still-live suffix may disappear.
  */
-export class UsagePanel extends Container {
+export class UsagePanel {
 	#committedRows = 0;
 	#committedPrefixRows: readonly string[] = [];
 	#lastRenderedRows: readonly string[] = [];
@@ -13,17 +13,15 @@ export class UsagePanel extends Container {
 	#version = 0;
 
 	constructor(
-		output: string,
+		readonly output: string,
 		readonly onScrolledPast: () => void,
-	) {
-		super();
-		this.addChild(new Spacer(1));
-		this.addChild(new Text(output, 1, 0));
-	}
+	) {}
 
-	override render(width: number): readonly string[] {
+	/** One blank row, then the report wrapped inside a one-cell side gutter; each row padded to `width`. */
+	render(width: number): readonly string[] {
 		if (this.#preservedRows) return this.#preservedRows;
-		const rows = super.render(width);
+		const inner = Math.max(1, width - 2);
+		const rows = ["", ...wrap(replaceTabs(this.output), inner).map(line => padTo(` ${line}`, width))];
 		this.#lastRenderedRows = rows;
 		return rows;
 	}
@@ -49,7 +47,6 @@ export class UsagePanel extends Container {
 		if (this.#preservedRows) return;
 		this.#preservedRows = [...this.#committedPrefixRows];
 		this.#version++;
-		this.invalidate();
 	}
 
 	getTranscriptBlockVersion(): number {

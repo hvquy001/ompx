@@ -3,7 +3,15 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import * as core from "@oh-my-pi/pi-agent-core";
-import type { Api, AssistantMessage, Context, ImageContent, Model, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
+import type {
+	Api,
+	AssistantMessage,
+	Context,
+	ImageContent,
+	Model,
+	SimpleStreamOptions,
+	UserMessage,
+} from "@oh-my-pi/pi-ai";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import type { Shape } from "@oh-my-pi/snapcompact";
 import * as snapcompact from "@oh-my-pi/snapcompact";
@@ -43,7 +51,7 @@ interface SessionOptions {
 }
 
 function makeSession(options: SessionOptions = {}): ToolSession {
-	const settings = Settings.isolated({ "async.enabled": false, "task.isolation.enabled": false });
+	const settings = Settings.isolated({ "task.isolation.enabled": false });
 	if (options.superReviewRole) settings.setModelRole("super_review", options.superReviewRole);
 	const models = options.models ?? [options.model ?? SUPER_MODEL];
 	const resolveKey = (model?: Model<Api>): string | null => {
@@ -140,12 +148,13 @@ function promptPayload(context: Context): string {
 	return JSON.stringify({ systemPrompt: context.systemPrompt, messages: context.messages, tools: context.tools });
 }
 
-function messageBlocks(context: Context, index = 0): NonNullable<Context["messages"][number]["content"]> {
+function messageBlocks(context: Context, index = 0): UserMessage["content"] {
 	const message = context.messages[index];
 	if (!message) throw new Error(`missing context message ${index}`);
+	if (message.role !== "user") throw new Error(`context message ${index} is ${message.role}, not user`);
 	return message.content;
 }
-type MessageBlock = Exclude<NonNullable<Context["messages"][number]["content"]>, string>[number];
+type MessageBlock = Exclude<UserMessage["content"], string>[number];
 
 function imageBlocks(context: Context): Extract<MessageBlock, { type: "image" }>[] {
 	const blocks = messageBlocks(context);
@@ -438,7 +447,7 @@ describe("SuperReviewTool", () => {
 		const frame: ImageContent = { type: "image", data: "ZmFrZS1zbmFwY29tcGFjdC1mcmFtZQ==", mimeType: "image/png" };
 		const shape = { frameTokenEstimate: 1 } as Shape;
 		vi.spyOn(snapcompact, "resolveShape").mockReturnValue(shape);
-		vi.spyOn(snapcompact, "frames").mockReturnValue(1);
+		vi.spyOn(snapcompact, "frames").mockResolvedValue(1);
 		const renderManySpy = vi.spyOn(snapcompact, "renderMany").mockResolvedValue([frame]);
 		const completeSpy = vi
 			.spyOn(core, "instrumentedCompleteSimple")
@@ -483,7 +492,7 @@ describe("SuperReviewTool", () => {
 		const frame: ImageContent = { type: "image", data: "ZmFrZS1sYXJnZS1maWxlLWZyYW1l", mimeType: "image/png" };
 		const shape = { frameTokenEstimate: 1 } as Shape;
 		vi.spyOn(snapcompact, "resolveShape").mockReturnValue(shape);
-		vi.spyOn(snapcompact, "frames").mockReturnValue(1);
+		vi.spyOn(snapcompact, "frames").mockResolvedValue(1);
 		const renderManySpy = vi.spyOn(snapcompact, "renderMany").mockResolvedValue([frame]);
 		const completeSpy = vi
 			.spyOn(core, "instrumentedCompleteSimple")

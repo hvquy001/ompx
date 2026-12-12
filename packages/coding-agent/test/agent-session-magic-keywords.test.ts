@@ -1,274 +1,130 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
+import { beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
-import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { Effort } from "@oh-my-pi/pi-ai";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import * as autoThinkingClassifier from "@oh-my-pi/pi-coding-agent/auto-thinking/classifier";
-import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
-import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { AUTO_THINKING } from "@oh-my-pi/pi-tui/thinking";
-import { removeWithRetries } from "@oh-my-pi/pi-utils";
-
+import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgMagicKeyword, cfgMagicKeywordsEnabled } from "@oh-my-pi/pi-coding-agent/modes/settings";
-import { cfgTaskDisabledAgents } from "@oh-my-pi/pi-coding-agent/task/settings";
-import { cfgTaskBatch, cfgTaskEager } from "../src/task/settings";
-
-const mockTaskTool: AgentTool = {
-	name: "task",
-	label: "Task",
-	description: "Mock task tool",
-	parameters: type({}),
-	execute: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-};
-
-const mockWorkflowTool: AgentTool = {
-	name: "workflow",
-	label: "Workflow",
-	description: "Mock workflow tool",
-	parameters: type({}),
-	execute: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-};
-
-const mockEvalTool: AgentTool = {
-	name: "eval",
-	label: "Eval",
-	description: "Mock eval tool",
-	parameters: type({}),
-	execute: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
-};
-
-async function createMagicKeywordSession(
-	modelRegistry: ModelRegistry,
-	tools: AgentTool[] = [mockTaskTool, mockWorkflowTool, mockEvalTool],
-	modelId = "claude-sonnet-4-5",
-): Promise<{
-	session: AgentSession;
-	settings: Settings;
-}> {
-	const model = getBundledModel("anthropic", modelId);
-	if (!model) throw new Error("Expected bundled Claude Sonnet model");
-	const agent = new Agent({
-		initialState: {
-			model,
-			systemPrompt: ["Test"],
-			tools,
-			messages: [],
-			thinkingLevel: Effort.High,
-		},
-	});
-	// Hermetic: the tiny/smol auto-thinking classifier is under test, not the live Jev endpoint.
-	const settings = Settings.isolated({ "signals.enabled": false });
-	cfgTaskEager.set(settings, "default");
-	const session = new AgentSession({
-		agent,
-		sessionManager: SessionManager.inMemory(),
-		settings,
-		modelRegistry,
-	});
-	return { session, settings };
-}
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { cfgTaskBatch, cfgTaskDisabledAgents } from "@oh-my-pi/pi-coding-agent/task/settings";
+import { AUTO_THINKING } from "@oh-my-pi/pi-coding-agent/thinking/levels";
+import { useSessionHarness } from "./helpers/agent-session-8";
 
 describe("AgentSession magic keyword settings", () => {
-	let session: AgentSession | undefined;
-	let authStorage: AuthStorage;
-	let authRoot: string;
-	let modelRegistry: ModelRegistry;
-
-	beforeAll(async () => {
-		authRoot = await fs.mkdtemp(path.join(os.tmpdir(), "omp-magic-keywords-auth-"));
-		authStorage = await AuthStorage.create(path.join(authRoot, "auth.db"));
-		authStorage.keys.setRuntime("anthropic", "test-key");
-		authStorage.keys.setRuntime("openai-codex", "test-key");
-		modelRegistry = new ModelRegistry(authStorage, path.join(authRoot, "models.yml"));
+	const harness = useSessionHarness();
+	beforeAll(() => {
+		harness.authStorage.keys.setRuntime("openai-codex", "test-key");
 	});
 
-	afterAll(async () => {
-		authStorage.close();
-		await removeWithRetries(authRoot);
-	});
-
-	afterEach(async () => {
-		vi.restoreAllMocks();
-		if (session) await session.dispose();
-		session = undefined;
-	});
-
-	function customTypesFromPrompt(promptSpy: { mock: { calls: unknown[][] } }): string[] {
-		const promptMessages = promptSpy.mock.calls[0]![0] as Array<{ customType?: string }>;
-		return promptMessages
-			.map(message => message.customType)
-			.filter(type => type === "ultrathink-notice" || type === "orchestrate-notice" || type === "workflow-notice");
+	/** A session with mock tools named `toolNames` and the agent loop stubbed out. */
+	function create(toolNames: readonly string[] = ["task", "workflow", "eval"], modelId = "claude-sonnet-4-5") {
+		const created = harness.create({
+			model: getBundledModel("anthropic", modelId),
+			// Hermetic: the tiny/smol auto-thinking classifier is under test, not the live Jev endpoint.
+			settings: { "signals.enabled": false, "task.eager": "default" },
+			config: { thinkingLevel: Effort.High },
+			tools: toolNames.map(name => ({
+				name,
+				label: name,
+				description: `Mock ${name} tool`,
+				parameters: type({}),
+				execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
+			})),
+		});
+		return { ...created, promptSpy: vi.spyOn(created.session.agent, "prompt").mockResolvedValue(undefined) };
 	}
 
-	it("does not append magic keyword notices when disabled", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgMagicKeywordsEnabled.set(created.settings, false);
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+	/** The first argument of `agent.prompt` must be the queued turn messages, not a string. */
+	function queuedTurn(input: unknown): AgentMessage[] {
+		if (!Array.isArray(input)) throw new Error("Expected the queued turn messages");
+		return input;
+	}
 
-		await session.prompt("please workflow this and ultrathink through it");
+	/** Prompts `text`; returns the messages queued for the turn. */
+	async function promptMessages(
+		text: string,
+		toolNames?: readonly string[],
+		configure?: (settings: Settings) => void,
+	): Promise<AgentMessage[]> {
+		const { session, settings, promptSpy } = create(toolNames);
+		configure?.(settings);
+		await session.prompt(text);
+		const [messages] = promptSpy.mock.calls[0]!;
+		if (!Array.isArray(messages)) throw new Error("Expected the queued turn messages");
+		return messages;
+	}
+	const noticeTypes = (messages: AgentMessage[]) =>
+		messages.flatMap(message => (message.role === "custom" ? [message.customType] : []));
+	const noticeText = (messages: AgentMessage[], customType: string) =>
+		JSON.stringify(messages.flatMap(m => (m.role === "custom" && m.customType === customType ? [m.content] : [])));
 
-		expect(customTypesFromPrompt(promptSpy)).toEqual([]);
+	it.each([
+		["please workflow this", ["task", "workflow", "eval"], ["workflow-notice"]],
+		["please workflow this", ["task"], []],
+		["please workflowz this", [], []],
+		["please orchestrate this", [], []],
+		["please workflowz this", ["task"], []],
+		["jevify this commit", ["task"], []],
+		["jevify this commit", ["eval"], ["jevify-notice"]],
+	] as const)("%s with tools %j appends notices %j", async (text, toolNames, expected) => {
+		expect(noticeTypes(await promptMessages(text, toolNames))).toEqual([...expected]);
 	});
 
-	it("honors non-ultrathink per-keyword notice toggles", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgMagicKeyword.orchestrate.set(created.settings, false);
-		cfgMagicKeyword.workflow.set(created.settings, false);
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please orchestrate and workflow this");
-
-		expect(customTypesFromPrompt(promptSpy)).toEqual([]);
+	it("appends no notices when magic keywords or the matching per-keyword toggles are off", async () => {
+		const disabled = await promptMessages("please workflow this and ultrathink through it", undefined, s =>
+			cfgMagicKeywordsEnabled.set(s, false),
+		);
+		expect(noticeTypes(disabled)).toEqual([]);
+		const toggledOff = await promptMessages("please orchestrate and workflow this", undefined, s => {
+			cfgMagicKeyword.orchestrate.set(s, false);
+			cfgMagicKeyword.workflow.set(s, false);
+		});
+		expect(noticeTypes(toggledOff)).toEqual([]);
 	});
 
-	it("still appends enabled non-ultrathink notices", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+	it("tailors notice content to the session's tools and settings and queues it before the user message", async () => {
+		const jevify = await promptMessages("jevify this commit", ["eval"]);
+		expect(noticeText(jevify, "jevify-notice")).toContain("judge(state, questions)");
 
-		await session.prompt("please workflow this");
-
-		expect(customTypesFromPrompt(promptSpy)).toEqual(["workflow-notice"]);
-	});
-
-	it("does not activate workflow or orchestrator mode for a process complaint", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("đừng spam workflow subagents; do not orchestrate this small edit");
-
-		expect(customTypesFromPrompt(promptSpy)).toEqual([]);
-		expect(session.getOrchestratorModeState()?.enabled).toBeUndefined();
-	});
-
-	it("renders the workflow tool notice", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgTaskBatch.set(created.settings, false);
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please workflow this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{
-			content?: string;
-			customType?: string;
-		}>;
-		const notice = promptMessages.find(message => message.customType === "workflow-notice");
-		expect(notice?.customType).toBe("workflow-notice");
-		expect(notice?.content).toContain("`eval`");
-		expect(notice?.content).toContain("`parallel(thunks)`");
-		expect(notice?.content).toContain("dynamic JavaScript workflow script");
-		expect(notice?.content).toContain("export const meta");
-		expect(notice?.content).toContain("Default to `workpool()`");
-		expect(notice?.content).toContain("call `wait`");
-		expect(notice?.content).toContain("**Python:**");
-		expect(notice?.content).toContain("**JavaScript:**");
-	});
-	it("updates the workflowz notice when scout is disabled during the session", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgTaskDisabledAgents.set(created.settings, ["scout"]);
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please workflowz this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ content?: string; customType?: string }>;
-		const notice = promptMessages.find(message => message.customType === "workflow-notice")?.content ?? "";
+		// Scout disabled during the session.
+		const workflow = await promptMessages("please workflowz this", undefined, s =>
+			cfgTaskDisabledAgents.set(s, ["scout"]),
+		);
+		const notice = noticeText(workflow, "workflow-notice");
 		expect(notice).toContain("call the `workflow` tool");
 		expect(notice).toContain("NEVER use Python `eval`");
 		expect(notice.toLowerCase()).not.toContain("scout");
 		expect(notice).toContain("Explore inline FIRST");
+
+		const ultrathink = await promptMessages("ultrathink do the thing");
+		const noticeIdx = ultrathink.findIndex(m => m.role === "custom" && m.customType === "ultrathink-notice");
+		expect(noticeIdx).toBeGreaterThanOrEqual(0);
+		expect(noticeIdx).toBeLessThan(ultrathink.findIndex(m => m.role === "user"));
 	});
 
-	it("skips workflow notice when the workflow tool is inactive", async () => {
-		const created = await createMagicKeywordSession(modelRegistry, [mockTaskTool]);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please workflow this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ customType?: string }>;
-		expect(promptMessages.map(message => message.customType).filter(Boolean)).toEqual([]);
-	});
-
-	it("skips orchestrate notice when the task tool is inactive", async () => {
-		const created = await createMagicKeywordSession(modelRegistry, []);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please orchestrate this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ customType?: string }>;
-		expect(promptMessages.map(message => message.customType).filter(Boolean)).toEqual([]);
-	});
-
-	it("appends the jevify notice only while the eval tool is active", async () => {
-		const withEval = await createMagicKeywordSession(modelRegistry, [mockEvalTool]);
-		session = withEval.session;
-		const withEvalSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-		await session.prompt("jevify this commit for unrelated changes");
-		const withEvalMessages = withEvalSpy.mock.calls[0]![0] as unknown as Array<{
-			content?: string;
-			customType?: string;
-		}>;
-		const notice = withEvalMessages.find(message => message.customType === "jevify-notice");
-		expect(notice?.content).toContain("judge(state, questions)");
-		await session.dispose();
-
-		const withoutEval = await createMagicKeywordSession(modelRegistry, [mockTaskTool]);
-		session = withoutEval.session;
-		const withoutEvalSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-		await session.prompt("jevify this commit for unrelated changes");
-		const withoutEvalMessages = withoutEvalSpy.mock.calls[0]![0] as unknown as Array<{ customType?: string }>;
-		expect(withoutEvalMessages.map(message => message.customType).filter(Boolean)).toEqual([]);
-	});
-
-	it("skips workflowz notice when the task tool is inactive", async () => {
-		const created = await createMagicKeywordSession(modelRegistry, []);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please workflowz this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ customType?: string }>;
-		expect(promptMessages.map(message => message.customType).filter(Boolean)).toEqual([]);
-	});
-
-	it("skips workflowz notice when the eval tool is inactive", async () => {
-		const created = await createMagicKeywordSession(modelRegistry, [mockTaskTool]);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("please workflowz this");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ customType?: string }>;
-		expect(promptMessages.map(message => message.customType).filter(Boolean)).toEqual([]);
-	});
-
-	it("does not use a disabled ultrathink keyword to force auto thinking", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgMagicKeyword.ultrathink.set(created.settings, false);
-		vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-		const classifierSpy = vi.spyOn(autoThinkingClassifier, "classifyDifficulty").mockResolvedValue(Effort.Low);
+	it.each([
+		["a disabled ultrathink keyword does not force", "claude-sonnet-4-5", "ultrathink the refactor", Effort.Low, 1],
+		[
+			"chillax resolves to the model floor without classifying",
+			"claude-sonnet-5-5",
+			"chillax and rename",
+			Effort.High,
+			0,
+		],
+	] as const)("%s auto thinking", async (_label, modelId, text, classified, classifierCalls) => {
+		const { session, settings } = create([], modelId);
+		cfgMagicKeyword.ultrathink.set(settings, false);
+		const classifierSpy = vi.spyOn(autoThinkingClassifier, "classifyDifficulty").mockResolvedValue(classified);
 		session.setThinkingLevel(AUTO_THINKING);
 
-		await session.prompt("ultrathink through the unsafe refactor");
+		await session.prompt(text);
 
-		expect(classifierSpy).toHaveBeenCalledTimes(1);
+		expect(classifierSpy).toHaveBeenCalledTimes(classifierCalls);
 		expect(session.thinkingLevel).toBe(Effort.Low);
 		expect(session.autoResolvedThinkingLevel()).toBe(Effort.Low);
+		expect(session.configuredThinkingLevel()).toBe(AUTO_THINKING);
 	});
 
 	it.each([
@@ -278,95 +134,72 @@ describe("AgentSession magic keyword settings", () => {
 	] as const)(
 		"a chillax steer mid-turn on a model that %s sets the next request's effort",
 		async (_label, provider, id, next) => {
-			const mock = createMockModel({ responses: [{ content: ["working"] }, { content: ["relaxed"] }] });
-			const agent = new Agent({
-				getApiKey: () => "test-key",
-				initialState: { model: getBundledModel(provider, id), systemPrompt: ["Test"], tools: [] },
-				convertToLlm,
-				streamFn: mock.stream,
-			});
-			session = new AgentSession({
-				agent,
-				sessionManager: SessionManager.inMemory(),
-				settings: Settings.isolated({
-					"compaction.enabled": false,
-					// Fork defaults (stop gate, advisor) add provider calls the counted effort sequence does not expect.
-					"autonomy.stopGate": false,
-					"advisor.enabled": false,
-				}),
-				modelRegistry,
+			const { session, mock } = harness.create({
+				mock: { responses: [{ content: ["working"] }, { content: ["relaxed"] }] },
+				// Fork defaults (stop gate, advisor) add provider calls the counted effort sequence does not expect.
+				settings: { "autonomy.stopGate": false, "advisor.enabled": false },
+				model: getBundledModel(provider, id),
+				agent: { convertToLlm },
 			});
 			session.setThinkingLevel(Effort.High);
 			let steered = false;
-			const active = session;
-			active.agent.setOnBeforeYield(async () => {
+			session.agent.setOnBeforeYield(async () => {
 				if (steered) return;
 				steered = true;
-				await active.prompt("chillax, just wrap it up", { streamingBehavior: "steer" });
+				await session.prompt("chillax, just wrap it up", { streamingBehavior: "steer" });
 			});
 
-			await active.prompt("refactor the parser");
+			await session.prompt("refactor the parser");
 
 			expect(mock.calls.map(call => call.options?.reasoning)).toEqual([Effort.High, next]);
-			expect(active.thinkingLevel).toBe(next);
+			expect(session.thinkingLevel).toBe(next);
 		},
 	);
 
-	it("resolves an auto chillax turn to the model floor without classifying", async () => {
-		const created = await createMagicKeywordSession(modelRegistry, [], "claude-sonnet-5-5");
-		session = created.session;
-		vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-		const classifierSpy = vi.spyOn(autoThinkingClassifier, "classifyDifficulty").mockResolvedValue(Effort.High);
-		session.setThinkingLevel(AUTO_THINKING);
+	it("does not activate workflow or orchestrator mode for a process complaint", async () => {
+		const { session, promptSpy } = create();
 
-		await session.prompt("chillax and rename the flag");
+		await session.prompt("đừng spam workflow subagents; do not orchestrate this small edit");
 
-		expect(classifierSpy).not.toHaveBeenCalled();
-		expect(session.thinkingLevel).toBe(Effort.Low);
-		expect(session.configuredThinkingLevel()).toBe(AUTO_THINKING);
+		const [messages] = promptSpy.mock.calls[0]!;
+		expect(noticeTypes(queuedTurn(messages))).toEqual([]);
+		expect(session.getOrchestratorModeState()?.enabled).toBeUndefined();
 	});
 
-	it("queues the magic-keyword notice before the user message", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
-
-		await session.prompt("ultrathink do the thing");
-
-		const promptMessages = promptSpy.mock.calls[0]![0] as unknown as Array<{ role?: string; customType?: string }>;
-		const noticeIdx = promptMessages.findIndex(m => m.customType === "ultrathink-notice");
-		const userIdx = promptMessages.findIndex(m => m.role === "user");
-		expect(noticeIdx).toBeGreaterThanOrEqual(0);
-		expect(userIdx).toBeGreaterThanOrEqual(0);
-		expect(noticeIdx).toBeLessThan(userIdx);
+	it("renders the workflow tool notice", async () => {
+		const workflow = await promptMessages("please workflow this", undefined, s => cfgTaskBatch.set(s, false));
+		const notice = noticeText(workflow, "workflow-notice");
+		expect(notice).toContain("`eval`");
+		expect(notice).toContain("`parallel(thunks)`");
+		expect(notice).toContain("dynamic JavaScript workflow script");
+		expect(notice).toContain("export const meta");
+		expect(notice).toContain("Default to `workpool()`");
+		expect(notice).toContain("call `wait`");
+		expect(notice).toContain("**Python:**");
+		expect(notice).toContain("**JavaScript:**");
 	});
 
 	it("auto-enters orchestrator mode without injecting orchestrate notice", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+		const { session, promptSpy } = create();
 
 		await session.prompt("please orchestrate these independent changes");
 
 		expect(session.getOrchestratorModeState()?.enabled).toBe(true);
-		expect(customTypesFromPrompt(promptSpy)).not.toContain("orchestrate-notice");
+		expect(noticeTypes(queuedTurn(promptSpy.mock.calls[0]![0]))).not.toContain("orchestrate-notice");
 	});
 
 	it("keeps plan mode active and injects orchestrate notice without throwing", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		session.setPlanModeState({ enabled: true, planFilePath: path.join(authRoot, "PLAN.md") });
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+		const { session, promptSpy } = create();
+		session.setPlanModeState({ enabled: true, planFilePath: path.join(harness.cwd, "PLAN.md") });
 
 		await expect(session.prompt("please orchestrate the plan work")).resolves.toBe(true);
 
 		expect(session.getOrchestratorModeState()?.enabled).toBeUndefined();
-		expect(customTypesFromPrompt(promptSpy)).toContain("orchestrate-notice");
+		expect(noticeTypes(queuedTurn(promptSpy.mock.calls[0]![0]))).toContain("orchestrate-notice");
 	});
 
 	it("keeps a paused goal and injects orchestrate notice without switching", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
+		const { session, promptSpy } = create();
 		const goal = {
 			id: "goal-1",
 			objective: "finish the migration",
@@ -377,38 +210,36 @@ describe("AgentSession magic keyword settings", () => {
 			updatedAt: Date.now(),
 		};
 		session.setGoalModeState({ enabled: false, mode: "active", goal });
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
 
 		await expect(session.prompt("please orchestrate the remaining goal work")).resolves.toBe(true);
 
 		expect(session.getOrchestratorModeState()?.enabled).not.toBe(true);
 		expect(session.getGoalModeState()?.goal.status).toBe("paused");
-		expect(customTypesFromPrompt(promptSpy)).toContain("orchestrate-notice");
+		expect(noticeTypes(queuedTurn(promptSpy.mock.calls[0]![0]))).toContain("orchestrate-notice");
 	});
 
-	it("keeps paused plan session context from auto-entering orchestrator mode", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
+	it("treats a legacy paused plan entry as normal context for orchestrator auto-entry", async () => {
+		// The paused plan state was removed: a recorded `plan_paused` entry already restored the normal tools
+		// and model, so the session context reads it as `none` and it no longer blocks auto-entry.
+		const { session, promptSpy } = create();
 		session.sessionManager.appendModeChange("plan_paused");
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+		expect(session.sessionManager.buildSessionContext().mode).toBe("none");
 
 		await session.prompt("please orchestrate the paused plan work");
 
 		expect(session.getPlanModeState()).toBeUndefined();
-		expect(session.sessionManager.buildSessionContext().mode).toBe("plan_paused");
-		expect(session.getOrchestratorModeState()?.enabled).not.toBe(true);
-		expect(customTypesFromPrompt(promptSpy)).toContain("orchestrate-notice");
+		expect(session.getOrchestratorModeState()?.enabled).toBe(true);
+		expect(session.sessionManager.buildSessionContext().mode).toBe("orchestrator");
+		expect(noticeTypes(queuedTurn(promptSpy.mock.calls[0]![0]))).not.toContain("orchestrate-notice");
 	});
 
 	it("does not auto-enter or inject notice when orchestrate magic keyword is disabled", async () => {
-		const created = await createMagicKeywordSession(modelRegistry);
-		session = created.session;
-		cfgMagicKeyword.orchestrate.set(created.settings, false);
-		const promptSpy = vi.spyOn(session.agent, "prompt").mockResolvedValue(undefined);
+		const { session, settings, promptSpy } = create();
+		cfgMagicKeyword.orchestrate.set(settings, false);
 
 		await session.prompt("please orchestrate these independent changes");
 
 		expect(session.getOrchestratorModeState()?.enabled).toBeUndefined();
-		expect(customTypesFromPrompt(promptSpy)).not.toContain("orchestrate-notice");
+		expect(noticeTypes(queuedTurn(promptSpy.mock.calls[0]![0]))).not.toContain("orchestrate-notice");
 	});
 });

@@ -10,7 +10,7 @@ import { LiveInputDeviceError } from "../../src/live/local-endpoints";
 import { OUTPUT_RELEASE_MS } from "../../src/live/output-activity";
 import { buildDelegationContextAppend, type LiveClientMessage, type LiveServerEvent } from "../../src/live/protocol";
 import type { LiveTransportOptions } from "../../src/live/transport";
-import type { LivePhase } from "@oh-my-pi/pi-tui/apps/live-visualizer";
+import type { LivePhase } from "../../src/modes/view-model/apps/live-visualizer";
 
 afterEach(() => {
 	vi.useRealTimers();

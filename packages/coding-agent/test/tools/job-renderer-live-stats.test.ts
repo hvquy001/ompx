@@ -1,8 +1,8 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { initTheme, theme } from "@oh-my-pi/pi-tui/theme";
+import { afterEach, describe, expect, it } from "bun:test";
 import type { AgentProgress } from "@oh-my-pi/pi-coding-agent/task/types";
-import { jobToolRenderer, setJobLiveStatsProvider } from "@oh-my-pi/pi-coding-agent/tools/job";
+import { setJobLiveStatsProvider } from "@oh-my-pi/pi-coding-agent/tools/job";
+import "../../src/ui/tools/job";
+import { toolText } from "../helpers/tool-text";
 
 function progress(overrides: Partial<AgentProgress> = {}): AgentProgress {
 	return {
@@ -32,31 +32,19 @@ function renderJob(job: {
 	label: string;
 	durationMs: number;
 }): string {
-	const component = jobToolRenderer.renderResult(
-		{
-			content: [{ type: "text" as const, text: "" }],
-			details: { jobs: [job] },
-		},
-		{ expanded: true, isPartial: true, spinnerFrame: 0 } as Parameters<typeof jobToolRenderer.renderResult>[1],
-		theme,
-		{ poll: [] },
-	);
-	return Bun.stripANSI((component.render(120) as readonly string[]).join("\n"));
+	return toolText({
+		name: "job",
+		args: { poll: [] },
+		result: { content: [{ type: "text", text: "" }], details: { jobs: [job] } },
+		partial: true,
+		expanded: true,
+		width: 120,
+	});
 }
 
 describe("job renderer live stats", () => {
-	beforeAll(async () => {
-		resetSettingsForTest();
-		await Settings.init({ inMemory: true });
-		await initTheme();
-	});
-
 	afterEach(() => {
 		setJobLiveStatsProvider(undefined);
-	});
-
-	afterAll(() => {
-		resetSettingsForTest();
 	});
 
 	// A running task row should expose live token IO/rate, not just duration.

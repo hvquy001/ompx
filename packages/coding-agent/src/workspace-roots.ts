@@ -346,7 +346,7 @@ export async function resolveWorkspaceRoots(parsed: Args): Promise<ResolveWorksp
 	const repoSpecs: Array<{ tag: string; input: string }> = [];
 	if (parsed.be) repoSpecs.push({ tag: "be", input: parsed.be });
 	if (parsed.fe) repoSpecs.push({ tag: "fe", input: parsed.fe });
-	const addDirs = parsed.addDirs ?? [];
+	const addDirs = parsed.addDir ?? [];
 
 	if (repoSpecs.length === 0 && addDirs.length === 0) {
 		return { roots: [], primaryCwd: null, notices };

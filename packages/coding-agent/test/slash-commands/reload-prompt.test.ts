@@ -5,25 +5,23 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 function createRuntime() {
 	const refreshBaseSystemPrompt = vi.fn(async () => {});
 	const showStatus = vi.fn();
-	const setText = vi.fn();
-	const invalidate = vi.fn();
+	const clearDraft = vi.fn();
+	const refresh = vi.fn();
 	const updateEditorTopBorder = vi.fn();
-	const requestRender = vi.fn();
 	return {
 		refreshBaseSystemPrompt,
 		showStatus,
-		setText,
-		invalidate,
+		clearDraft,
+		refresh,
 		updateEditorTopBorder,
-		requestRender,
 		runtime: {
 			ctx: {
 				session: { refreshBaseSystemPrompt } as unknown as InteractiveModeContext["session"],
-				editor: { setText } as unknown as InteractiveModeContext["editor"],
-				statusLine: { invalidate } as unknown as InteractiveModeContext["statusLine"],
+				composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
+				statusLine: { refresh } as unknown as InteractiveModeContext["statusLine"],
 				updateEditorTopBorder,
 				showStatus,
-				ui: { requestRender } as unknown as InteractiveModeContext["ui"],
+				// Rendering is reactive: no render request is expected.
 			} as unknown as InteractiveModeContext,
 			handleBackgroundCommand: () => {},
 		},
@@ -38,10 +36,9 @@ describe("/reload-prompt slash command", () => {
 
 		expect(handled).toBe(true);
 		expect(harness.refreshBaseSystemPrompt).toHaveBeenCalledTimes(1);
-		expect(harness.invalidate).toHaveBeenCalledTimes(1);
+		expect(harness.refresh).toHaveBeenCalledTimes(1);
 		expect(harness.updateEditorTopBorder).toHaveBeenCalledTimes(1);
-		expect(harness.requestRender).toHaveBeenCalledTimes(1);
 		expect(harness.showStatus).toHaveBeenCalledWith("System prompt reloaded.");
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 });

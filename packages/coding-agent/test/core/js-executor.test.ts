@@ -3,14 +3,9 @@ import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import {
-	disposeAllVmContexts,
-	invokeJsTool,
-	runIfSnapshotMatches,
-	shadowPlanIfPresent,
-	snapshotVmContext,
-} from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
-import { executeJs, type JsResult } from "@oh-my-pi/pi-coding-agent/eval/js/executor";
+import type { EvalCellResult } from "@oh-my-pi/pi-coding-agent/eval/executor-base";
+import { disposeAllVmContexts, invokeJsTool } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
+import { executeJs } from "@oh-my-pi/pi-coding-agent/eval/js/executor";
 import { createEvalCustomTools, describeEvalTools } from "@oh-my-pi/pi-coding-agent/task/eval-tools";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -36,13 +31,14 @@ function createTool(
 }
 
 /** Parses the `util.inspect` text the runtime prints for a final object value (plain data only). */
-function getJsonData(result: JsResult): unknown {
+function getJsonData(result: EvalCellResult): unknown {
 	return Bun.JSON5.parse(result.output.trim());
 }
 
-function getStatusEvents(result: JsResult) {
+function getStatusEvents(result: EvalCellResult) {
 	return result.displayOutputs.filter(
-		(output): output is Extract<JsResult["displayOutputs"][number], { type: "status" }> => output.type === "status",
+		(output): output is Extract<EvalCellResult["displayOutputs"][number], { type: "status" }> =>
+			output.type === "status",
 	);
 }
 
@@ -97,89 +93,13 @@ describe("executeJs", () => {
 		expect(resetResult.output.trim()).toBe("undefined");
 	});
 
-	it("captures retained JSON-safe bindings without executing another cell", async () => {
-		await executeJs("globalThis.shadowSnapshotValue = { nested: ['safe'] };", {
-			sessionId,
-			session,
-			sessionFile,
-		});
-
-		const snapshot = await snapshotVmContext({ sessionKey: sessionId, cwd: session.cwd, sessionId });
-		expect(snapshot?.values.shadowSnapshotValue).toEqual({ nested: ["safe"] });
-		expect(snapshot?.revision).toBeGreaterThan(0);
-	});
-
-	it("plans only against an already-retained JavaScript runtime", async () => {
-		await expect(
-			shadowPlanIfPresent({ sessionKey: "missing", cwd: session.cwd, sessionId: "missing", code: "tool.read({})" }),
-		).resolves.toBeNull();
-		await executeJs("globalThis.shadowPlanValue = true;", { sessionId, session, sessionFile });
-		const planned = await shadowPlanIfPresent({
-			sessionKey: sessionId,
-			cwd: session.cwd,
-			sessionId,
-			code: 'tool.read({ path: "src/a.ts" });',
-		});
-		expect(planned?.snapshot.values.shadowPlanValue).toBe(true);
-		expect(planned?.plan.operations[0]?.call.name).toBe("read");
-	});
-
-	it("runs through the retained atomic admission path when the snapshot matches", async () => {
-		const planned = await shadowPlanIfPresent({
-			sessionKey: sessionId,
-			cwd: session.cwd,
-			sessionId,
-			code: 'tool.read({ path: "src/a.ts" });',
-		});
-		if (!planned) throw new Error("expected retained session");
-		await expect(
-			runIfSnapshotMatches({
-				sessionKey: sessionId,
-				sessionId,
-				cwd: session.cwd,
-				session,
-				code: "globalThis.atomicContextManagerValue = 42;",
-				filename: "atomic-context.ts",
-				runState: {},
-				expectedRevision: planned.snapshot.revision,
-				expectedDigest: planned.digest,
-			}),
-		).resolves.not.toBeNull();
-		const result = await executeJs("return atomicContextManagerValue;", { sessionId, session, sessionFile });
-		expect(result.output.trim()).toBe("42");
-	});
-
-	it("rejects stale retained snapshots before executing JavaScript", async () => {
-		await executeJs("globalThis.atomicStaleGuard = 1;", { sessionId, session, sessionFile });
-		const planned = await shadowPlanIfPresent({
-			sessionKey: sessionId,
-			cwd: session.cwd,
-			sessionId,
-			code: "globalThis.atomicStaleGuard = 3;",
-		});
-		if (!planned) throw new Error("expected retained session");
-		await executeJs("globalThis.atomicStaleGuard = 2;", { sessionId, session, sessionFile });
-		await expect(
-			runIfSnapshotMatches({
-				sessionKey: sessionId,
-				sessionId,
-				cwd: session.cwd,
-				session,
-				code: "globalThis.atomicStaleGuard = 3;",
-				filename: "atomic-stale-context.ts",
-				runState: {},
-				expectedRevision: planned.snapshot.revision,
-				expectedDigest: planned.digest,
-			}),
-		).resolves.toBeNull();
-		const result = await executeJs("return atomicStaleGuard;", { sessionId, session, sessionFile });
-		expect(result.output.trim()).toBe("2");
-	});
-
 	it("describes and invokes tools defined in the retained JavaScript kernel", async () => {
 		const evalSessionId = `${sessionId}:defined-tools`;
+		const evalSettings = Settings.isolated();
+		cfgEvalToolsEnabled.set(evalSettings, true);
 		const evalSession: ToolSession = {
 			...session,
+			settings: evalSettings,
 			getEvalSessionId: () => evalSessionId,
 		};
 		const toolSessionId = `js:${evalSessionId}`;
@@ -523,14 +443,29 @@ describe("executeJs", () => {
 		);
 	});
 
-	it("rejects directory reads from native read()", async () => {
-		const directoryResult = await executeJs("await read('.');", {
+	it("delegates directory reads to the read tool for its listing", async () => {
+		const execute = vi.fn(async (_toolCallId: string, _args: unknown): Promise<AgentToolResult> => ({
+			content: [{ type: "text", text: "config.json\nconfig.yaml" }],
+		}));
+		const toolSession: ToolSession = {
+			...session,
+			getToolByName: name => (name === "read" ? createTool("read", execute) : undefined),
+		};
+		const directoryResult = await executeJs("return await read('.');", {
 			sessionId,
-			session,
+			session: toolSession,
 			sessionFile,
 		});
-		expect(directoryResult.exitCode).toBe(1);
-		expect(directoryResult.output).toContain("Directory paths are not supported");
+		expect(directoryResult.exitCode).toBe(0);
+		expect(directoryResult.output).toContain("config.json\nconfig.yaml");
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledWith(
+			expect.stringMatching(/^js-read-/),
+			{ path: ".:raw" },
+			expect.any(AbortSignal),
+			undefined,
+			undefined,
+		);
 	});
 
 	it("routes output() through tool.read and keeps tool.* results normalized", async () => {
@@ -716,6 +651,7 @@ describe("executeJs", () => {
 
 		expect(result.cancelled).toBe(true);
 		expect(result.exitCode).toBeUndefined();
-		expect(result.output).toContain("Command timed out");
+		expect(result.output).toContain("timed out after");
+		expect(result.output).toContain("JS worker killed, state gone");
 	});
 });

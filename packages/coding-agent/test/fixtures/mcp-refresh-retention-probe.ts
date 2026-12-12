@@ -61,6 +61,7 @@ const host: SessionToolsHost = {
 	memoryBackendSession: () => ({}) as never,
 	clearInheritedProviderPromptCacheKey: () => {},
 	emitNotice: () => {},
+	mcpStartupMount: () => false,
 	notifyCommandMetadataChanged: () => {},
 	localProtocolOptions: () => ({}),
 	secretVault: undefined,

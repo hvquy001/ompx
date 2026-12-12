@@ -105,7 +105,6 @@ describe("AgentSession.setCavemanEnabled", () => {
 			modelRegistry: { getApiKey: async () => "test-key" } as never,
 			toolRegistry: new Map<string, AgentTool>([[readTool.name, readTool]]),
 			builtInToolNames: ["read"],
-			ensureWriteRegistered: async () => false,
 			rebuildSystemPrompt: async () => {
 				const enabled = cfgCavemanEnabled.get(settings);
 				rebuilds.push(enabled);

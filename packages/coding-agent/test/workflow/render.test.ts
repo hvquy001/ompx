@@ -1,23 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { getThemeByName, setThemeInstance } from "@oh-my-pi/pi-tui/theme";
-import { resetSettingsForTest, Settings } from "../../src/config/settings";
+import { describe, expect, it } from "bun:test";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { AgentProgress } from "../../src/task/types";
 import { renderWorkflowTree } from "../../src/workflow/render";
 import type { WorkflowProgressFrame } from "../../src/workflow/types";
 
 describe("renderWorkflowTree", () => {
-	beforeAll(async () => {
-		resetSettingsForTest();
-		await Settings.init({ inMemory: true, cwd: process.cwd() });
-		const theme = await getThemeByName("dark");
-		expect(theme).toBeDefined();
-		setThemeInstance(theme!);
-	});
-
-	afterAll(() => {
-		resetSettingsForTest();
-	});
-
 	it("groups agents under phases, collapses to latest state, surfaces logs", () => {
 		const frames: WorkflowProgressFrame[] = [
 			{ kind: "phase", runId: "r", index: 1, title: "scan" },
@@ -50,8 +37,8 @@ describe("renderWorkflowTree", () => {
 		expect(text).toContain("» 1 found");
 	});
 
-	it("renders live workflow agent progress with model, status, and latest activity", async () => {
-		const theme = (await getThemeByName("dark"))!;
+	it("renders live workflow agent progress with model, status, and latest activity", () => {
+		const theme = currentTheme();
 		const progress: AgentProgress = {
 			index: 1,
 			id: "0-Discovery",
@@ -91,7 +78,7 @@ describe("renderWorkflowTree", () => {
 			},
 		];
 
-		const text = Bun.stripANSI(renderWorkflowTree(frames, { theme, expanded: false, spinnerFrame: 0 }));
+		const text = Bun.stripANSI(renderWorkflowTree(frames, { theme, expanded: false }));
 
 		expect(text).toContain("Discovery agent");
 		expect(text).toContain("anthropic/claude-sonnet-4");

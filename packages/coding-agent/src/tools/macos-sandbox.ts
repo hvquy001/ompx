@@ -10,7 +10,7 @@ import {
 	resolveMacOSSandboxAllowedPaths,
 } from "../task/omp-command";
 import type { ToolSession } from "./index";
-import { toPathList } from "@oh-my-pi/pi-tui/render/render-utils";
+import { toPathList } from "../utils/render-utils";
 import { cfgSandboxAllowedPaths } from "../sandbox/settings";
 
 const macosSandboxSchema = type({

@@ -19,6 +19,9 @@ import {
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
+/** Lifecycle frame as emitted: terminal frames also carry the persisted run telemetry. */
+type TerminalLifecyclePayload = SubagentLifecyclePayload & { telemetry?: SubagentRunTelemetry };
+
 interface SessionHarness {
 	session: AgentSession;
 	emit(event: AgentSessionEvent): void;
@@ -457,8 +460,8 @@ describe("subagent run telemetry", () => {
 		const harness = createSessionHarness();
 		mockSession(harness);
 		const eventBus = new EventBus();
-		const lifecycle: SubagentLifecyclePayload[] = [];
-		eventBus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, data => lifecycle.push(data as SubagentLifecyclePayload));
+		const lifecycle: TerminalLifecyclePayload[] = [];
+		eventBus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, data => lifecycle.push(data as TerminalLifecyclePayload));
 		const run = runSubprocess({
 			...baseOptions,
 			id: "completed-telemetry",
@@ -520,8 +523,8 @@ describe("subagent run telemetry", () => {
 		const harness = createSessionHarness();
 		mockSession(harness);
 		const eventBus = new EventBus();
-		const lifecycle: SubagentLifecyclePayload[] = [];
-		eventBus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, data => lifecycle.push(data as SubagentLifecyclePayload));
+		const lifecycle: TerminalLifecyclePayload[] = [];
+		eventBus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, data => lifecycle.push(data as TerminalLifecyclePayload));
 		const controller = new AbortController();
 		const run = runSubprocess({
 			...baseOptions,

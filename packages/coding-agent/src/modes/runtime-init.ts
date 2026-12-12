@@ -11,6 +11,7 @@ import { runExtensionCompact, runExtensionSetModel } from "../extensibility/exte
 import { getSessionSlashCommands } from "../extensibility/extensions/get-commands-handler";
 import type { ExtensionError, ExtensionMode, ExtensionUIContext } from "../extensibility/extensions/types";
 import type { AgentSession } from "../session/agent-session";
+import { computeSessionContextBreakdownWithSavings } from "../session/context-usage-runtime";
 import { USER_INTERRUPT_LABEL } from "../session/messages";
 
 /** Action name for an extension-originated send failure. */
@@ -144,7 +145,6 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 		{
 			getModel: () => session.model,
 			isIdle: () => !session.isStreaming,
-			getAsyncJobSnapshot: options => session.getAsyncJobSnapshot({ recentLimit: options?.recentLimit }),
 			getGoalModeState: () => session.getGoalModeState(),
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
@@ -152,6 +152,9 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 			shutdown,
 			getContextUsage: () => session.getContextUsage(),
 			getSystemPrompt: () => session.systemPrompt,
+			getSkills: () => session.skills,
+			setSkillHidden: (name, hidden) => session.setSkillHidden(name, hidden),
+			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(session),
 			runEphemeralTurn: args => session.runEphemeralTurn(args),
 			compact: instructionsOrOptions => runExtensionCompact(session, instructionsOrOptions),
 			...(turnSignals ? { classifyContextTrim: input => turnSignals.classifyContextTrim(input) } : {}),

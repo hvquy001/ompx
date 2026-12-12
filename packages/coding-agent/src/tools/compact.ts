@@ -1,6 +1,6 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { CompactToolDetails } from "@oh-my-pi/pi-tui/tools/compact";
+import type { CompactToolDetails } from "./details/compact";
 import { prompt } from "@oh-my-pi/pi-utils";
 import compactDescription from "../prompts/tools/compact.md" with { type: "text" };
 import { cfgCompactionMethodOrder } from "../session/context-settings";

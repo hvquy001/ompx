@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
-import {
-	materializeImageReferenceLinks,
-	materializeImageReferenceLinksSync,
-} from "@oh-my-pi/pi-tui/prompt/image-references";
-import { BlobStore, isBlobRef, resolveImageDataSync } from "@oh-my-pi/pi-coding-agent/session/blob-store";
+import { imageLinksForMessage, materializeImageChipLinks } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
+import { BlobStore, isBlobRef } from "@oh-my-pi/pi-coding-agent/session/blob-store";
 import { getAgentDir, getBlobsDir, setAgentDir, TempDir } from "@oh-my-pi/pi-utils";
 
 const PNG_BYTES = Buffer.from([
@@ -16,7 +13,25 @@ const PNG_BYTES = Buffer.from([
 ]);
 const PNG_B64 = PNG_BYTES.toString("base64");
 
-describe("image-references blob ref guards", () => {
+type ChipSessionManager = Parameters<typeof imageLinksForMessage>[1];
+
+/** The session-manager surface the image chip helpers use, backed by `blobs`. */
+function chipSessionManager(blobs: BlobStore, hooks: { onPut?: (data: Buffer) => void } = {}): ChipSessionManager {
+	return {
+		putBlob: async (data, options) => {
+			hooks.onPut?.(data);
+			return blobs.put(data, options);
+		},
+		putBlobSync: (data, options) => {
+			hooks.onPut?.(data);
+			return blobs.putSync(data, options);
+		},
+		getArtifactsDir: () => null,
+		getSessionId: () => "image-ref-blob-guards",
+	};
+}
+
+describe("image chip links blob ref guards", () => {
 	let previousAgentDir: string | undefined;
 	let tempDir: TempDir | undefined;
 
@@ -42,14 +57,14 @@ describe("image-references blob ref guards", () => {
 
 		const image: ImageContent = { type: "image", data: ref, mimeType: "image/png" };
 		let putCalled = false;
-		const links = materializeImageReferenceLinksSync(
+		const links = imageLinksForMessage(
 			[image],
-			data => {
-				putCalled = true;
-				expect(Buffer.compare(data, PNG_BYTES)).toBe(0);
-				return blobs.putSync(data, { extension: "png" });
-			},
-			ref => resolveImageDataSync(blobs, ref),
+			chipSessionManager(blobs, {
+				onPut: data => {
+					putCalled = true;
+					expect(Buffer.compare(data, PNG_BYTES)).toBe(0);
+				},
+			}),
 		);
 
 		expect(putCalled).toBe(true);
@@ -64,14 +79,15 @@ describe("image-references blob ref guards", () => {
 			data: `blob:sha256:${"0".repeat(64)}`,
 			mimeType: "image/png",
 		};
-		const putBlob = () => {
-			throw new Error("putBlob must not run for missing refs");
-		};
-		const resolve = (ref: string) => resolveImageDataSync(blobs, ref);
+		const sessionManager = chipSessionManager(blobs, {
+			onPut: () => {
+				throw new Error("putBlob must not run for missing refs");
+			},
+		});
 
-		expect(() => materializeImageReferenceLinksSync([image], putBlob, resolve)).not.toThrow();
+		expect(() => imageLinksForMessage([image], sessionManager)).not.toThrow();
 
-		const links = materializeImageReferenceLinksSync([image], putBlob, resolve);
+		const links = imageLinksForMessage([image], sessionManager);
 		expect(links === undefined || links.every(link => link === undefined)).toBe(true);
 	});
 
@@ -83,31 +99,36 @@ describe("image-references blob ref guards", () => {
 			mimeType: "image/png",
 		};
 
-		const links = await materializeImageReferenceLinks(
+		const links = await materializeImageChipLinks(
 			[image],
-			async () => {
-				throw new Error("putBlob must not run for missing refs");
-			},
-			ref => resolveImageDataSync(blobs, ref),
+			chipSessionManager(blobs, {
+				onPut: () => {
+					throw new Error("putBlob must not run for missing refs");
+				},
+			}),
 		);
-		expect(links === undefined || links.every(link => link === undefined)).toBe(true);
+		expect(links.every(link => link === undefined)).toBe(true);
 	});
 
 	it("is a no-op for inline base64 (existing behavior)", () => {
-		withAgentBlobs();
+		const blobs = withAgentBlobs();
 		const image: ImageContent = { type: "image", data: PNG_B64, mimeType: "image/png" };
 		let sawBytes: Buffer | undefined;
-		const links = materializeImageReferenceLinksSync([image], data => {
-			sawBytes = data;
-			return {
-				hash: "inline",
-				path: "/tmp/inline",
-				displayPath: "/tmp/inline.png",
-				get ref() {
-					return "blob:sha256:inline";
-				},
-			};
-		});
+		const sessionManager: ChipSessionManager = {
+			...chipSessionManager(blobs),
+			putBlobSync: data => {
+				sawBytes = data;
+				return {
+					hash: "inline",
+					path: "/tmp/inline",
+					displayPath: "/tmp/inline.png",
+					get ref() {
+						return "blob:sha256:inline";
+					},
+				};
+			},
+		};
+		const links = imageLinksForMessage([image], sessionManager);
 		expect(sawBytes && Buffer.compare(sawBytes, PNG_BYTES)).toBe(0);
 		expect(links?.[0]).toBe("/tmp/inline.png");
 	});

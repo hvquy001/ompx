@@ -8,12 +8,13 @@ import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config
 import { cfgStartupQuiet } from "../src/modes/settings";
 import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../src/ui/theme/service";
 import { ORCHESTRATOR_MODE_ACTIVE_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/orchestrator-mode/state";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { createModeTerminal, type ModeTerminal } from "./helpers/mode-terminal";
 
 function makeTool(name: string): AgentTool {
 	return {
@@ -32,6 +33,7 @@ describe("InteractiveMode resume mode restoration", () => {
 	let authStorage: AuthStorage;
 	let mode: InteractiveMode | undefined;
 	let session: AgentSession | undefined;
+	let terminal: ModeTerminal | undefined;
 
 	beforeAll(() => {
 		initTheme();
@@ -50,6 +52,9 @@ describe("InteractiveMode resume mode restoration", () => {
 	afterEach(async () => {
 		vi.restoreAllMocks();
 		mode?.stop();
+		await mode?.shell.stop();
+		terminal?.dispose();
+		terminal = undefined;
 		await session?.dispose();
 		authStorage?.close();
 		tempDir?.removeSync();
@@ -215,7 +220,7 @@ describe("InteractiveMode resume mode restoration", () => {
 	): Promise<{ mode: InteractiveMode; registry: ModelRegistry; session: AgentSession }> {
 		const registry = modelRegistry();
 		const initialModel = options.initialModel ?? modelOrThrow(registry, "claude-sonnet-4-5");
-		const toolNames = options.registryToolNames ?? ["read", "resolve"];
+		const toolNames = options.registryToolNames ?? ["read", "propose"];
 		const tools = toolNames.map(makeTool);
 		const toolRegistry = new Map(tools.map(tool => [tool.name, tool] as const));
 		const activeToolNames = options.activeToolNames ?? ["read"];
@@ -241,8 +246,18 @@ describe("InteractiveMode resume mode restoration", () => {
 			settings: options.settings ?? Settings.isolated({ "compaction.enabled": false }),
 			modelRegistry: registry,
 			toolRegistry,
+			builtInToolNames: Array.from(toolRegistry.keys()),
 		});
-		const createdMode = new InteractiveMode(createdSession, "test");
+		terminal = createModeTerminal();
+		const createdMode = new InteractiveMode(
+			createdSession,
+			"test",
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			terminal.frame,
+		);
 		session = createdSession;
 		mode = createdMode;
 		return { mode: createdMode, registry, session: createdSession };
@@ -276,7 +291,7 @@ describe("InteractiveMode resume mode restoration", () => {
 			enabled: true,
 			planFilePath: "local://RESTORED.md",
 		});
-		expect(created.session.getActiveToolNames()).toContain("resolve");
+		expect(created.session.getActiveToolNames()).toContain("propose");
 	});
 
 	it("clears stale plan mode state when switching to a non-plan session", async () => {
@@ -287,13 +302,12 @@ describe("InteractiveMode resume mode restoration", () => {
 		const created = await createHarness({ sessionFile: planSessionFile, initialModel: defaultModel });
 		await created.mode.init({ suppressWelcomeIntro: true });
 		expect(created.mode.planModeEnabled).toBe(true);
-		expect(created.session.getActiveToolNames()).toEqual(["read", "resolve"]);
+		expect(created.session.getActiveToolNames()).toEqual(["read", "propose"]);
 		expect(created.session.peekPlanProposalHandler()).toBeDefined();
 
 		await expect(created.session.switchSession(targetSessionFile)).resolves.toBe(true);
 
 		expect(created.mode.planModeEnabled).toBe(false);
-		expect(created.mode.planModePaused).toBe(false);
 		expect(created.session.getPlanModeState()).toBeUndefined();
 		expect(created.session.getActiveToolNames()).toEqual(["read"]);
 		expect(created.session.peekPlanProposalHandler()).toBeUndefined();

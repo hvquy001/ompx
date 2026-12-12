@@ -1,6 +1,6 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { replaceTabs } from "@oh-my-pi/pi-tui";
+import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { scoutSource, type ScoutResult, type ScoutSourceDetail } from "../jev/scout";
 import description from "../prompts/tools/jev-scout.md" with { type: "text" };
 import type { ToolSession } from "./index";

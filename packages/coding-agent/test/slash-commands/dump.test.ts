@@ -4,10 +4,10 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 
 function createRuntimeHarness() {
 	const handleDumpCommand = vi.fn(async (_target?: "clipboard" | "file") => {});
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 
 	const ctx = {
-		editor: { setText } as unknown as InteractiveModeContext["editor"],
+		composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 		handleDumpCommand,
 	} as unknown as InteractiveModeContext;
 
@@ -17,7 +17,7 @@ function createRuntimeHarness() {
 			handleBackgroundCommand: () => {},
 		},
 		handleDumpCommand,
-		setText,
+		clearDraft,
 	};
 }
 
@@ -29,7 +29,7 @@ describe("/dump slash command", () => {
 
 		expect(handled).toBe(true);
 		expect(harness.handleDumpCommand).toHaveBeenCalledWith("clipboard");
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
 	it("accepts colon syntax for the copy subcommand", async () => {
@@ -39,7 +39,7 @@ describe("/dump slash command", () => {
 
 		expect(handled).toBe(true);
 		expect(harness.handleDumpCommand).toHaveBeenCalledTimes(1);
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
 	it("accepts file as a temp text dump subcommand", async () => {
@@ -49,7 +49,7 @@ describe("/dump slash command", () => {
 
 		expect(handled).toBe(true);
 		expect(harness.handleDumpCommand).toHaveBeenCalledWith("file");
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
 	it("passes unknown dump arguments through as prompt text", async () => {
@@ -59,6 +59,6 @@ describe("/dump slash command", () => {
 
 		expect(result).toBe("/dump explain this");
 		expect(harness.handleDumpCommand).not.toHaveBeenCalled();
-		expect(harness.setText).not.toHaveBeenCalled();
+		expect(harness.clearDraft).not.toHaveBeenCalled();
 	});
 });

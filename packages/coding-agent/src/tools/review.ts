@@ -1,39 +1,33 @@
 /**
  * Fork-only `report_finding` tool: reviewers report each blocking issue as they
- * inspect the diff, and the subprocess tool registry renders the collected
- * findings on the reviewer's transcript.
+ * inspect the diff, and the subprocess tool registry shows the collected
+ * findings on the reviewer's task row. The tool call itself is presented by
+ * `ui/tools/report-finding.tsx`.
  *
- * The shared finding shapes and priority helpers now live in
- * `@oh-my-pi/pi-tui/tools/task` (TUI decoupling); they are re-exported here so
- * existing `../tools/review` consumers keep their import path.
+ * The shared finding shapes live in `../task/task-details` and are re-exported
+ * here so existing `../tools/review` consumers keep their import path; the
+ * priority display helpers are fork-owned and live here.
  */
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
-import type { Component } from "@oh-my-pi/pi-tui";
-import { Container, Text } from "@oh-my-pi/pi-tui";
-import type { Theme, ThemeColor } from "@oh-my-pi/pi-tui/theme";
-import {
-	type FindingDetails,
-	type FindingPriority,
-	getPriorityInfo,
-	parseFindingDetails,
-} from "@oh-my-pi/pi-tui/tools/task";
+import { stripControl } from "@oh-my-pi/pi-tui/text/sanitize";
+import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { subprocessToolRegistry } from "../task/subprocess-tool-registry";
+import { type FindingDetails, type FindingPriority, parseFindingDetails } from "../task/task-details";
 import type { ReviewFinding } from "../task/types";
 
 export {
 	type FindingDetails,
 	type FindingPriority,
-	type FindingPriorityInfo,
-	getPriorityInfo,
-	isFindingPriority,
 	PRIORITY_LABELS,
 	parseFindingDetails,
 	type SubmitReviewDetails,
-} from "@oh-my-pi/pi-tui/tools/task";
+} from "../task/task-details";
 
 /** Validated finding payload reported by the reviewer subagent. */
 export type ReportFindingDetails = FindingDetails;
@@ -41,12 +35,69 @@ export type ReportFindingDetails = FindingDetails;
 /** Legacy parser name retained for the subprocess tool registry. */
 export const parseReportFindingDetails = parseFindingDetails;
 
-function getPriorityDisplay(
-	priority: FindingPriority,
-	theme: Theme,
-): { label: string; icon: string; color: ThemeColor } {
-	const meta = getPriorityInfo(priority);
-	return { label: priority, icon: theme.styledSymbol(meta.symbol, meta.color), color: meta.color };
+/** Severity ordering, glyph, and span style for a review finding. */
+export interface FindingPriorityInfo {
+	ord: 0 | 1 | 2 | 3;
+	symbol: "status.error" | "status.warning" | "status.info";
+	color: "error" | "warning" | "muted" | "accent";
+}
+
+const PRIORITY_INFO: Record<FindingPriority, FindingPriorityInfo> = {
+	P0: { ord: 0, symbol: "status.error", color: "error" },
+	P1: { ord: 1, symbol: "status.warning", color: "warning" },
+	P2: { ord: 2, symbol: "status.warning", color: "muted" },
+	P3: { ord: 3, symbol: "status.info", color: "accent" },
+};
+
+/** Tests whether a value is a supported review severity. */
+export function isFindingPriority(value: unknown): value is FindingPriority {
+	return value === "P0" || value === "P1" || value === "P2" || value === "P3";
+}
+
+/** Returns display metadata for a review severity; unknown values read as the lowest, muted. */
+export function getPriorityInfo(priority: FindingPriority): FindingPriorityInfo {
+	return PRIORITY_INFO[priority] ?? { ord: 3, symbol: "status.info", color: "muted" };
+}
+
+/** Untrusted finding text as a row shows it: controls and escapes dropped, tabs expanded. */
+function cleanText(text: string): string {
+	return replaceTabs(stripControl(text));
+}
+
+/** What a finding's head shows: severity glyph and label, title without its `[P1]` prefix, file and line range. */
+export function findingDisplay(
+	priority: FindingPriority | undefined,
+	title: string | undefined,
+): {
+	readonly glyph: string;
+	readonly label: string;
+	readonly color: FindingPriorityInfo["color"];
+	readonly title: string;
+} {
+	const info = getPriorityInfo(priority as FindingPriority);
+	return {
+		glyph: currentTheme().symbols.symbol(info.symbol),
+		label: priority ? `[${priority}]` : "[?]",
+		color: info.color,
+		title: cleanText(String(title ?? "").replace(/^\[P\d\]\s*/, "")),
+	};
+}
+
+/** `file.ts:10-12`, or `file.ts:10` for a one-line finding. */
+export function findingLocation(details: Pick<FindingDetails, "file_path" | "line_start" | "line_end">): string {
+	const { file_path, line_start, line_end } = details;
+	return `${cleanText(file_path)}:${line_start}${line_end !== line_start ? `-${line_end}` : ""}`;
+}
+
+/** One finding as a task-row line: `glyph [P1] title file.ts:10`. */
+function findingLine(data: ReportFindingDetails, indent: string): TspSpan[] {
+	const { glyph, label, color, title } = findingDisplay(data.priority, data.title);
+	return [
+		{ t: indent },
+		{ s: color, t: `${glyph} ${label}` },
+		{ t: ` ${title} ` },
+		{ s: "dim", t: `${cleanText(path.basename(data.file_path))}:${data.line_start}` },
+	];
 }
 
 const reportFindingParams = type({
@@ -71,7 +122,7 @@ export function toReviewFinding(details: ReportFindingDetails): ReviewFinding {
 	};
 }
 
-export const reportFindingTool: AgentTool<typeof reportFindingParams, ReportFindingDetails, Theme> = {
+export const reportFindingTool: AgentTool<typeof reportFindingParams, ReportFindingDetails> = {
 	name: "report_finding",
 	label: "Report Finding",
 	approval: "read",
@@ -91,29 +142,6 @@ export const reportFindingTool: AgentTool<typeof reportFindingParams, ReportFind
 			details: { title, body, priority, confidence, file_path, line_start, line_end },
 		};
 	},
-	renderCall(args, _options, theme): Component {
-		const { label, icon, color } = getPriorityDisplay(args.priority, theme);
-		const title = String(args.title).replace(/^\[P\d\]\s*/, "");
-		return new Text(
-			`${theme.fg("toolTitle", theme.bold("report_finding "))}${icon} ${theme.fg(color, `[${label}]`)} ${theme.fg("dim", title)}`,
-			0,
-			0,
-		);
-	},
-	renderResult(result, _options, theme): Component {
-		const details = result.details;
-		if (!details) {
-			const text = result.content[0];
-			return new Text(text?.type === "text" ? text.text : "", 0, 0);
-		}
-		const { label, icon, color } = getPriorityDisplay(details.priority, theme);
-		const location = `${details.file_path}:${details.line_start}${details.line_end !== details.line_start ? `-${details.line_end}` : ""}`;
-		return new Text(
-			`${theme.styledSymbol("tool.review", "accent")} ${icon} ${theme.fg(color, `[${label}]`)} ${theme.fg("dim", location)}`,
-			0,
-			0,
-		);
-	},
 };
 
 subprocessToolRegistry.register<ReportFindingDetails>("report_finding", {
@@ -121,33 +149,25 @@ subprocessToolRegistry.register<ReportFindingDetails>("report_finding", {
 		if (event.isError) return undefined;
 		return parseReportFindingDetails(event.result?.details);
 	},
-	renderInline: (data, theme) => {
-		const { label, icon, color } = getPriorityDisplay(data.priority, theme);
-		const title = data.title.replace(/^\[P\d\]\s*/, "");
-		return new Text(
-			`${icon} ${theme.fg(color, `[${label}]`)} ${title} ${theme.fg("dim", `${path.basename(data.file_path)}:${data.line_start}`)}`,
-			0,
-			0,
-		);
-	},
-	renderFinal: (allData, theme, expanded) => {
-		const container = new Container();
-		const displayCount = expanded ? allData.length : Math.min(3, allData.length);
-		for (const data of allData.slice(0, displayCount)) {
-			const { label, icon, color } = getPriorityDisplay(data.priority, theme);
-			const title = data.title.replace(/^\[P\d\]\s*/, "");
-			container.addChild(
-				new Text(
-					`  ${icon} ${theme.fg(color, `[${label}]`)} ${title} ${theme.fg("dim", `${path.basename(data.file_path)}:${data.line_start}`)}`,
-					0,
-					0,
-				),
-			);
-			if (expanded && data.body) container.addChild(new Text(`    ${theme.fg("dim", data.body)}`, 0, 0));
+	inline: data => findingLine(data, ""),
+	final: (allData, expanded) => {
+		const shown = expanded ? allData.length : Math.min(3, allData.length);
+		const spans: TspSpan[] = [];
+		const newline = () => {
+			if (spans.length > 0) spans.push({ t: "\n" });
+		};
+		for (const data of allData.slice(0, shown)) {
+			newline();
+			spans.push(...findingLine(data, "  "));
+			if (expanded && data.body) {
+				newline();
+				spans.push({ s: "dim", t: `    ${cleanText(data.body).replaceAll("\n", "\n    ")}` });
+			}
 		}
-		if (allData.length > displayCount) {
-			container.addChild(new Text(theme.fg("dim", `  … ${allData.length - displayCount} more findings`), 0, 0));
+		if (allData.length > shown) {
+			newline();
+			spans.push({ s: "dim", t: `  … ${allData.length - shown} more findings` });
 		}
-		return container;
+		return spans;
 	},
 });

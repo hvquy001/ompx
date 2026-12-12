@@ -4,13 +4,13 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 
 function createRuntime() {
 	const handleLiveCommand = vi.fn(async () => {});
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 	return {
 		handleLiveCommand,
-		setText,
+		clearDraft,
 		runtime: {
 			ctx: {
-				editor: { setText } as unknown as InteractiveModeContext["editor"],
+				composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 				handleLiveCommand,
 			} as unknown as InteractiveModeContext,
 		},
@@ -24,7 +24,7 @@ describe("/live slash command", () => {
 		const handled = await executeBuiltinSlashCommand("/live --remote", harness.runtime);
 
 		expect(handled).toBe(true);
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 		expect(harness.handleLiveCommand).toHaveBeenCalledWith({ remote: true, forwardCredentials: false });
 	});
 });

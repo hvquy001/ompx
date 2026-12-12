@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { Settings } from "../../config/settings";
-import { normalizeBrowserProfile, resolveBrowserKind } from "../browser";
-import { browserKey } from "../browser/registry";
+import { resolveBrowserKind } from "../browser";
+import { normalizeBrowserProfile } from "../browser-jev-tool";
+import { type BrowserKind, browserKey } from "../browser/registry";
 import { sharedBrowserDaemonName } from "../browser/shared-daemon";
 import type { ToolSession } from "../index";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../tool-errors";
 
 const session = {
 	cwd: "/tmp/test",
-	settings: Settings.isolated({ "browser.enabled": true, "browser.headless": true, "browser.cmux": false }),
+	settings: Settings.isolated({
+		"browser.enabled": true,
+		"browser.headless": true,
+		"browser.cmux": false,
+		"browser.webkit": false,
+	}),
 } as ToolSession;
 
 describe("normalizeBrowserProfile", () => {
@@ -22,11 +28,16 @@ describe("normalizeBrowserProfile", () => {
 });
 
 describe("browser session isolation", () => {
-	test("each profile name is a distinct browser, and fresh is not part of that identity", () => {
-		const a = resolveBrowserKind({ action: "open", profile: "acct-a" } as never, session);
-		const b = resolveBrowserKind({ action: "open", profile: "acct-b" } as never, session);
-		const aFresh = resolveBrowserKind({ action: "open", profile: "acct-a", fresh: true } as never, session);
-		const plain = resolveBrowserKind({ action: "open" } as never, session);
+	test("each profile name is a distinct browser, and fresh is not part of that identity", async () => {
+		// browser_jev layers its profile onto the managed headless kind (see `BrowserJevTool.execute`).
+		const open = async (profile?: string, fresh?: boolean): Promise<BrowserKind> => {
+			const resolved = await resolveBrowserKind({ action: "open" }, session);
+			return resolved.kind === "headless" ? { ...resolved, profile, fresh } : resolved;
+		};
+		const a = await open("acct-a");
+		const b = await open("acct-b");
+		const aFresh = await open("acct-a", true);
+		const plain = await open();
 
 		expect(browserKey(a)).not.toBe(browserKey(b));
 		expect(browserKey(a)).not.toBe(browserKey(plain));

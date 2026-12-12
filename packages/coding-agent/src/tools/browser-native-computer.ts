@@ -134,7 +134,7 @@ export class NativeBrowserComputerTool implements AgentTool<typeof nativeCompute
 				const viewport = input.viewport ? VIEWPORTS[input.viewport] : this.#viewport;
 				const created = !this.#tab;
 				if (!this.#tab) {
-					const browser = await acquireBrowser(resolveBrowserKind({ action: "open" } as never, this.session), {
+					const browser = await acquireBrowser(await resolveBrowserKind({ action: "open" }, this.session), {
 						cwd: this.session.cwd,
 						signal,
 					});

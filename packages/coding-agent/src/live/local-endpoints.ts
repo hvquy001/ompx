@@ -225,6 +225,7 @@ export class LocalAgentEndpoint implements LiveAgentEndpoint {
 	#contextHandler: ((delegationId: string, text: string, kind?: "commentary") => void) | undefined;
 	#endHandler: ((delegationId: string) => void) | undefined;
 	#activeId: string | undefined;
+	readonly #callId = Symbol("live voice call");
 
 	constructor(session: AgentSession, extractAssistantText: (message: AssistantMessage) => string) {
 		this.#session = session;
@@ -241,6 +242,7 @@ export class LocalAgentEndpoint implements LiveAgentEndpoint {
 	}
 
 	startDelegation(id: string, request: string): void {
+		this.#session.activeVoiceCall = this.#callId;
 		this.#activeId = id;
 		void this.#session
 			.sendCustomMessage(
@@ -253,6 +255,7 @@ export class LocalAgentEndpoint implements LiveAgentEndpoint {
 	async close(): Promise<void> {
 		this.#unsubscribe?.();
 		this.#unsubscribe = undefined;
+		if (this.#session.activeVoiceCall === this.#callId) this.#session.activeVoiceCall = undefined;
 		this.#activeId = undefined;
 	}
 
@@ -261,8 +264,11 @@ export class LocalAgentEndpoint implements LiveAgentEndpoint {
 			if (event.message.stopReason === "toolUse") this.#emitProgress(event.message);
 			return;
 		}
-		if (event.type !== "agent_end") return;
-		this.#emitFinal(event.messages);
+		// A run held open by background work (a subagent, an async job) pauses once the model has
+		// answered; its `agent_end` may come much later, so the voice takes the answer at the pause.
+		if (event.type === "agent_end" || (event.type === "agent_pause" && event.yielded)) {
+			this.#emitFinal(event.messages);
+		}
 	}
 
 	#emitProgress(message: AssistantMessage): void {

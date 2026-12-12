@@ -11,8 +11,8 @@ import {
 	type LiveServerEvent,
 } from "./protocol";
 import { OutputActivity } from "./output-activity";
-import { CodexLiveTransport, type LiveTransportOptions } from "./transport";
-import type { LivePhase } from "@oh-my-pi/pi-tui/apps/live-visualizer";
+import { type LiveEndpoint, LiveTransport, type LiveTransportOptions } from "./transport";
+import type { LivePhase } from "../modes/view-model/apps/live-visualizer";
 import { DEFAULT_LIVE_VOICE } from "./voices";
 
 /**
@@ -40,7 +40,7 @@ export interface LiveSessionCallbacks {
 	onTerminal(error?: Error): void;
 }
 
-/** Control plane the controller drives; `CodexLiveTransport` is the production implementation. */
+/** Control plane the controller drives; `LiveTransport` is the production implementation. */
 export interface LiveControlTransport {
 	/** SDP answer for a caller-owned peer, once an `sdpOffer` call has been signaled. */
 	readonly sdpAnswer?: string;
@@ -78,6 +78,11 @@ export interface LiveSessionControllerOptions {
 	 * `openai-codex`). Checked before connecting, on every send, on microphone input, and on model changes.
 	 */
 	assertProviderAllowed?: () => void;
+	/**
+	 * Custom realtime server replacing Codex for this call (the `live.endpoint` setting, resolved with
+	 * `resolveLiveEndpoint`). When set, the provider guard is skipped: the voice server is not a session provider.
+	 */
+	endpoint?: LiveEndpoint;
 	/** Control-plane factory; defaults to the Codex live transport. Overridable for tests. */
 	createTransport?: (options: LiveTransportOptions) => LiveControlTransport;
 	/**
@@ -130,6 +135,8 @@ export class LiveSessionController {
 	readonly #sdpOffer: string | undefined;
 
 	#transport: LiveControlTransport | undefined;
+	/** The custom server set by `live.endpoint` (resolved by the caller via `resolveLiveEndpoint`); unset uses Codex. */
+	readonly #endpoint: LiveEndpoint | undefined;
 	readonly #transportAbort = new AbortController();
 	readonly #providerGuard: (() => void) | undefined;
 	#sendChain: Promise<void> = Promise.resolve();
@@ -163,9 +170,10 @@ export class LiveSessionController {
 		this.#voice = options.voice?.trim() || DEFAULT_LIVE_VOICE;
 		this.#language = options.language?.trim() || DEFAULT_LANGUAGE;
 		this.#instructionsTemplate = options.instructions ?? liveInstructionsTemplate;
-		this.#createTransport = options.createTransport ?? (opts => new CodexLiveTransport(opts));
+		this.#createTransport = options.createTransport ?? (opts => new LiveTransport(opts));
 		this.#sdpOffer = options.sdpOffer;
 		this.#providerGuard = options.assertProviderAllowed;
+		this.#endpoint = options.endpoint;
 	}
 
 	/** Current realtime call phase. */
@@ -217,6 +225,7 @@ export class LiveSessionController {
 			});
 			const transport = this.#createTransport({
 				authStorage: this.#authStorage,
+				endpoint: this.#endpoint,
 				sessionId: this.#identity.sessionId,
 				instructions,
 				voice: this.#voice,
@@ -352,7 +361,9 @@ export class LiveSessionController {
 		this.#agent.startDelegation(event.item.id, request);
 	}
 
+	/** Offline mode reaches only the session's provider, unless `live.endpoint` names the voice server. */
 	#assertProviderAllowed(): void {
+		if (this.#endpoint) return;
 		this.#providerGuard?.();
 	}
 

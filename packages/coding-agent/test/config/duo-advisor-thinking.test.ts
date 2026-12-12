@@ -6,7 +6,7 @@ import type { ModelRegistry } from "../../src/config/model-registry";
 import { resolveDuoConfig } from "../../src/config/model-resolver";
 import { Settings } from "../../src/config/settings";
 import { advisorDefaultsOffForModel, resolveAdvisorEnabled } from "../../src/session/session-advisors";
-import { parseConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import { parseConfiguredThinkingLevel } from "../../src/thinking/levels";
 import { cfgAdvisorEnabled, cfgAdvisorFallbackModel } from "../../src/advisor/settings";
 import { cfgDuoAdvisorThinking } from "../../src/duo/settings";
 

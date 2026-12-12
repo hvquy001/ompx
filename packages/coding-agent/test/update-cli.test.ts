@@ -8,12 +8,14 @@ import * as updateCli from "@oh-my-pi/pi-coding-agent/cli/update-cli";
 import {
 	buildBunInstallArgs,
 	buildHomebrewUpdateArgs,
+	buildHomebrewUpdateEnv,
 	buildMiseForceInstallArgs,
 	buildMiseUpdateEnv,
 	buildMiseUpgradeArgs,
 	buildNpmInstallArgs,
 	buildNpmUpdateEnv,
 	buildRenameCleanupPackages,
+	cleanupUnusedHomebrewKegs,
 	downloadVerifiedBinary,
 	getBinaryNameForTest,
 	type InstalledVersionVerification,
@@ -22,7 +24,6 @@ import {
 	type ManagerUpdateSteps,
 	migrateRenamedInstall,
 	parseReportedVersion,
-	parseUpdateArgs,
 	pruneBunInstallCache,
 	type ReleaseInfo,
 	type RenameMigrationSteps,
@@ -45,7 +46,6 @@ import {
 import Update from "@oh-my-pi/pi-coding-agent/commands/update";
 import { $which, APP_NAME, removeWithRetries } from "@oh-my-pi/pi-utils";
 import type { CliConfig } from "@oh-my-pi/pi-utils/cli";
-import { getThemeByName, setThemeInstance } from "@oh-my-pi/pi-tui/theme";
 
 const miseBinary = Bun.env.MISE_BIN ?? $which("mise");
 const npmBinary = $which("npm");
@@ -165,6 +165,18 @@ async function makeTempDir(): Promise<string> {
 	tempDirs.push(dir);
 	return dir;
 }
+/** Run `fn` with `process.platform` reporting `platform` until its promise settles. */
+async function withPlatform<T>(platform: NodeJS.Platform, fn: () => T | Promise<T>): Promise<T> {
+	const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+	if (!descriptor) throw new Error("process.platform descriptor missing");
+	Object.defineProperty(process, "platform", { ...descriptor, value: platform });
+	try {
+		return await fn();
+	} finally {
+		Object.defineProperty(process, "platform", descriptor);
+	}
+}
+
 /**
  * Run `fn` with `process.platform` reporting win32. Windows launcher
  * classification is platform-gated, so the gate itself has to be driven from
@@ -216,28 +228,29 @@ describe("update command plugin dispatch", () => {
 	});
 });
 
-describe("parseUpdateArgs", () => {
-	it("preserves the legacy plugin update shorthand", () => {
-		expect(parseUpdateArgs(["update", "-l"])).toEqual({
-			force: false,
-			check: false,
-			plugins: true,
-			channel: undefined,
-		});
+describe("update command channel flags", () => {
+	it.each([
+		[[], undefined],
+		[["--canary"], "canary"],
+		[["--stable"], "stable"],
+	] as const)("passes %j through as channel %p", async (argv, channel) => {
+		const updateSpy = spyOn(updateCli, "runUpdateCommand").mockResolvedValue({ kind: "current" });
+
+		await new Update([...argv], TEST_CONFIG).run();
+
+		expect(updateSpy).toHaveBeenCalledWith({ force: false, check: false, channel });
 	});
 
-	it("parses update channels", () => {
-		expect(parseUpdateArgs(["update", "--canary"])?.channel).toBe("canary");
-		expect(parseUpdateArgs(["update", "--stable"])?.channel).toBe("stable");
-		expect(parseUpdateArgs(["update"])?.channel).toBeUndefined();
-	});
+	it("rejects conflicting update channels", async () => {
+		const updateSpy = spyOn(updateCli, "runUpdateCommand").mockResolvedValue({ kind: "current" });
 
-	it("rejects conflicting update channels", () => {
-		expect(() => parseUpdateArgs(["update", "--canary", "--stable"])).toThrow(
+		await expect(new Update(["--canary", "--stable"], TEST_CONFIG).run()).rejects.toThrow(
 			"--canary and --stable are mutually exclusive",
 		);
+		expect(updateSpy).not.toHaveBeenCalled();
 	});
 });
+
 describe("GitHub update credentials", () => {
 	it("prefers an explicit environment token over gh auth", async () => {
 		let calls = 0;
@@ -405,6 +418,19 @@ describe("update-cli install target detection", () => {
 		});
 
 		expect(method).toBe("npm");
+	});
+
+	// `bun pm bin -g` and `$which` can name one directory through different strings
+	// (e.g. Scoop's ~/.bun junction); containment must compare real paths.
+	it("classifies ompx as bun-managed when either it or the bun bin dir is reached through a symlink", async () => {
+		const dir = await makeTempDir();
+		const realBinDir = path.join(dir, "real", "bin");
+		const linkedBinDir = path.join(dir, "link-bin");
+		await Bun.write(path.join(realBinDir, "ompx"), "#!/bin/sh\n");
+		await fs.symlink(realBinDir, linkedBinDir, "dir");
+
+		expect(resolveUpdateMethodForTest(path.join(linkedBinDir, "ompx"), realBinDir)).toBe("bun");
+		expect(resolveUpdateMethodForTest(path.join(realBinDir, "ompx"), linkedBinDir)).toBe("bun");
 	});
 
 	it("updates the standalone binary behind a foreign npm-bin alias without replacing the alias", async () => {
@@ -677,6 +703,13 @@ describe("update-cli bun install command", () => {
 		expect(buildMiseForceInstallArgs("1.7.1")).toEqual(["install", "--force", "github:hvquy001/ompx@1.7.1"]);
 	});
 
+	it("suppresses automatic cleanup during macOS Homebrew self-updates without changing the caller's environment", async () => {
+		const base = { PATH: "/bin", HOMEBREW_NO_CLEANUP_FORMULAE: "node" };
+		const env = await withPlatform("darwin", () => buildHomebrewUpdateEnv(base));
+		expect(env).toEqual({ ...base, HOMEBREW_NO_INSTALL_CLEANUP: "1" });
+		expect(base).not.toHaveProperty("HOMEBREW_NO_INSTALL_CLEANUP");
+	});
+
 	it.skipIf(!miseSupportsReleaseAge)(
 		"overrides per-tool release age during actual mise upgrade resolution",
 		async () => {
@@ -831,6 +864,160 @@ describe("update-cli bun install command", () => {
 			}
 		},
 	);
+});
+
+describe("update-cli Homebrew keg reclamation", () => {
+	const formula = "hvquy001/ompx/ompx";
+	const versions = ["19.4.9", "19.4.10", "19.4.11"];
+	const linked = "19.4.11";
+	const allKegs = [...versions].sort();
+	// The fixture brew is a POSIX shell script; cleanup itself only runs on macOS, so spoof it elsewhere.
+	const cleanup = (brew: string) => withPlatform("darwin", () => cleanupUnusedHomebrewKegs(brew));
+	// Cleanup asks `/usr/sbin/lsof` whether each old keg is idle; without it every keg is retained, so tests
+	// that reach that probe would pass or fail for the wrong reason.
+	// Only macOS ships the `+w` lsof semantics the probe relies on; other hosts retain every keg.
+	const noLsof = process.platform !== "darwin" || !nodeFs.existsSync("/usr/sbin/lsof");
+
+	function inventory(linkedKeg = linked): string {
+		return JSON.stringify({
+			formulae: [
+				{
+					full_name: formula,
+					linked_keg: linkedKeg,
+					installed: versions.map(version => ({ version })),
+				},
+			],
+		});
+	}
+
+	/** A disposable formula rack and a brew command that removes its non-linked kegs on cleanup. */
+	async function fixture() {
+		const root = await makeTempDir();
+		const rack = path.join(root, "Cellar", "ompx");
+		const brew = path.join(root, "brew");
+		for (const version of versions) {
+			const image = path.join(rack, version, "bin", APP_NAME);
+			await fs.mkdir(path.dirname(image), { recursive: true });
+			await Bun.write(image, "fixture");
+		}
+		await Bun.write(path.join(root, "info.json"), inventory());
+		await Bun.write(path.join(root, "config"), `HOMEBREW_VERSION: 7.0.0\nHOMEBREW_PREFIX: ${root}\n`);
+		await Bun.write(
+			brew,
+			`#!/bin/sh
+set -eu
+root=${JSON.stringify(root)}
+case "$1" in
+  info)
+    if [ -f "$root/info-seen" ] && [ -f "$root/info-after.json" ]; then
+      /bin/cat "$root/info-after.json"
+    else
+      /usr/bin/touch "$root/info-seen"
+      /bin/cat "$root/info.json"
+    fi ;;
+  config) /bin/cat "$root/config" ;;
+  --cellar) printf '%s\\n' "$root/Cellar/ompx" ;;
+  cleanup)
+    [ "$2" = "${formula}" ] || exit 2
+    [ ! -e "$root/cleanup-fails" ] || exit 1
+    for keg in "$root/Cellar/ompx/"*; do
+      [ "$keg" = "$root/Cellar/ompx/${linked}" ] || /bin/rm -rf "$keg"
+    done ;;
+  *) exit 2 ;;
+esac
+`,
+		);
+		await fs.chmod(brew, 0o755);
+		return { root, rack, brew };
+	}
+
+	it.skipIf(noLsof)("reclaims all idle older kegs without removing the linked version", async () => {
+		const { rack, brew } = await fixture();
+		await cleanup(brew);
+		expect((await fs.readdir(rack)).sort()).toEqual([linked]);
+	});
+
+	it.skipIf(noLsof)(
+		"retains every old keg while one old executable is live, then reclaims them after it exits",
+		async () => {
+			const { rack, brew } = await fixture();
+			const image = path.join(rack, versions[0], "bin", APP_NAME);
+			await fs.copyFile(process.execPath, image);
+			await fs.chmod(image, 0o755);
+			const live = Bun.spawn([image, "-e", "console.log('ready'); await Bun.stdin.text()"], {
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "ignore",
+			});
+			try {
+				const reader = live.stdout.getReader();
+				try {
+					const ready = await reader.read();
+					expect(new TextDecoder().decode(ready.value)).toContain("ready");
+				} finally {
+					reader.releaseLock();
+				}
+				await cleanup(brew);
+				expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+			} finally {
+				live.kill();
+				await live.exited;
+			}
+			await cleanup(brew);
+			expect((await fs.readdir(rack)).sort()).toEqual([linked]);
+		},
+	);
+
+	it.skipIf(process.platform === "win32").each([
+		[
+			"configured cleanup opt-out",
+			"HOMEBREW_VERSION: 7.0.0\nHOMEBREW_PREFIX: /brew\nHOMEBREW_NO_INSTALL_CLEANUP: set\n",
+		],
+		["unrecognized config output", "unsupported config format\n"],
+	])("retains older kegs with %s", async (_name, config) => {
+		const { root, rack, brew } = await fixture();
+		await Bun.write(path.join(root, "config"), config);
+		await cleanup(brew);
+		expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+	});
+
+	it.skipIf(process.platform === "win32").each([
+		["missing linked version", inventory("19.4.8")],
+		["malformed inventory", "not JSON"],
+	])("retains older kegs with %s", async (_name, info) => {
+		const { root, rack, brew } = await fixture();
+		await Bun.write(path.join(root, "info.json"), info);
+		await cleanup(brew);
+		expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+	});
+
+	it.skipIf(noLsof)("retains all older kegs when the inventory changes during the probes", async () => {
+		const { root, rack, brew } = await fixture();
+		await Bun.write(path.join(root, "info-after.json"), inventory("19.4.10"));
+		await cleanup(brew);
+		expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"retains older kegs when an executable is missing or the rack has unlisted versions",
+		async () => {
+			const { rack, brew } = await fixture();
+			await fs.unlink(path.join(rack, versions[0], "bin", APP_NAME));
+			await cleanup(brew);
+			expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+			await Bun.write(path.join(rack, versions[0], "bin", APP_NAME), "fixture");
+			await fs.mkdir(path.join(rack, "unlisted"));
+			await cleanup(brew);
+			expect((await fs.readdir(rack)).sort()).toEqual([...allKegs, "unlisted"]);
+		},
+	);
+
+	it.skipIf(noLsof)("leaves older kegs alone when Homebrew refuses cleanup", async () => {
+		const { root, rack, brew } = await fixture();
+		await Bun.write(path.join(root, "cleanup-fails"), "");
+		await cleanup(brew);
+		expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+	});
 });
 
 describe("update-cli package rename migration", () => {
@@ -2008,9 +2195,6 @@ describe("update-cli concurrent binary updates", () => {
 	const verify = async () => ({ ok: true, actual: version });
 
 	async function prepare(): Promise<{ dir: string; targetPath: string }> {
-		const loadedTheme = await getThemeByName("dark");
-		if (!loadedTheme) throw new Error("theme unavailable");
-		setThemeInstance(loadedTheme);
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const dir = await makeTempDir();
 		const targetPath = path.join(dir, "omp");

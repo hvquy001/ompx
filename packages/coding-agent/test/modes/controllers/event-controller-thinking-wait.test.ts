@@ -10,12 +10,21 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../../../src/ui/theme/service";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 
 function createContext(overrides?: { thinkingLevel?: ThinkingLevel; isStreaming?: boolean }) {
 	const setWorkingMessage = vi.fn();
+	const session = {
+		agent: { state: { messages: [] } },
+		isCompacting: false,
+		isTtsrAbortPending: false,
+		isAborting: false,
+		isStreaming: overrides?.isStreaming ?? true,
+		thinkingLevel: overrides?.thinkingLevel ?? ThinkingLevel.Medium,
+		retryAttempt: 0,
+	};
 	const ctx = {
 		isInitialized: true,
 		settings: Settings.isolated({}),
@@ -28,16 +37,12 @@ function createContext(overrides?: { thinkingLevel?: ThinkingLevel; isStreaming?
 		hideThinkingBlock: false,
 		editor: { getText: vi.fn(() => "") },
 		flushPendingModelSwitch: vi.fn(),
+		showActiveModelNotice: vi.fn(),
+		clearWorking: vi.fn(() => false),
+		ensureWorkingRow: vi.fn(),
 		sessionManager: { getSessionName: () => undefined },
-		session: {
-			agent: { state: { messages: [] } },
-			isCompacting: false,
-			isTtsrAbortPending: false,
-			isAborting: false,
-			isStreaming: overrides?.isStreaming ?? true,
-			thinkingLevel: overrides?.thinkingLevel ?? ThinkingLevel.Medium,
-			retryAttempt: 0,
-		},
+		session,
+		viewSession: session,
 		ui: { setEagerNativeScrollbackRebuild: vi.fn(), requestRender: vi.fn() },
 		clearPinnedError: vi.fn(),
 		ensureLoadingAnimation: vi.fn(),
@@ -57,8 +62,8 @@ function assistantUpdate(content: unknown[]): AgentSessionEvent {
 }
 
 describe("EventController thinking-wait working message", () => {
-	beforeAll(async () => {
-		await initTheme(false);
+	beforeAll(() => {
+		initTheme();
 	});
 
 	beforeEach(async () => {
@@ -73,18 +78,19 @@ describe("EventController thinking-wait working message", () => {
 	});
 
 	it("shows a ticking thinking label from agent_start while reasoning is enabled", async () => {
-		vi.useFakeTimers();
 		const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
 		const { ctx, setWorkingMessage } = createContext();
 		const controller = new EventController(ctx);
 
 		await controller.handleEvent(AGENT_START);
-		expect(setWorkingMessage).toHaveBeenCalled();
-		expect(setWorkingMessage.mock.calls.at(-1)?.[0]).toMatch(/^thinking… 0s/);
+		expect(setWorkingMessage).toHaveBeenCalledTimes(1);
+		// The working row re-reads a function label on every frame, so one call carries the clock.
+		const label = setWorkingMessage.mock.calls.at(-1)?.[0];
+		expect(label).toBeInstanceOf(Function);
+		expect(label()).toMatch(/^thinking… 0s/);
 
 		nowSpy.mockReturnValue(1_002_000);
-		vi.advanceTimersByTime(2000);
-		expect(setWorkingMessage.mock.calls.at(-1)?.[0]).toMatch(/^thinking… 2s/);
+		expect(label()).toMatch(/^thinking… 2s/);
 		controller.dispose();
 	});
 

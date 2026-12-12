@@ -1,58 +1,21 @@
 import { describe, expect, it, vi } from "bun:test";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgMessageDelivery } from "../src/modes/settings";
 import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
-import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-
-type PromptOptions = { streamingBehavior?: "steer" | "followUp" };
+import { cfgMessageDelivery } from "../src/modes/settings";
+import { createInputContext, submitDraft } from "./helpers/tcodingagen16";
 
 function makeContext(options: { messageDelivery?: "steer" | "queue"; isCompacting?: boolean } = {}) {
-	const prompt = vi.fn(async (_text: string, _options?: PromptOptions) => {});
 	const queueCompactionMessage = vi.fn();
-	let editorText = "";
-	const editor = {
-		onSubmit: undefined as ((text: string) => Promise<void>) | undefined,
-		pendingImages: [] as ImageContent[],
-		pendingImageLinks: [] as (string | undefined)[],
-		imageLinks: undefined as (string | undefined)[] | undefined,
-		addToHistory: vi.fn(),
-		setText: (text: string) => {
-			editorText = text;
+	const t = createInputContext({
+		ctx: {
+			settings: Settings.isolated(
+				options.messageDelivery === undefined ? {} : { messageDelivery: options.messageDelivery },
+			),
+			queueCompactionMessage,
 		},
-		getText: () => editorText,
-		clearDraft: vi.fn((historyText?: string) => {
-			if (historyText !== undefined) editor.addToHistory(historyText);
-			editorText = "";
-			editor.pendingImages = [];
-			editor.pendingImageLinks = [];
-			editor.imageLinks = undefined;
-		}),
-	};
-	const settings = Settings.isolated(
-		options.messageDelivery === undefined ? {} : { messageDelivery: options.messageDelivery },
-	);
-	const ctx = {
-		editor,
-		settings,
-		ui: { requestRender: vi.fn() },
-		session: {
-			isStreaming: true,
-			isCompacting: options.isCompacting ?? false,
-			queuedMessageCount: 0,
-			extensionRunner: undefined,
-			prompt,
-		},
-		compactionQueuedMessages: [],
-		queueCompactionMessage,
-		locallySubmittedUserSignatures: new Set<string>(),
-		withLocalSubmission: async <T>(_text: string, callback: () => Promise<T>) => callback(),
-		updatePendingMessagesDisplay: vi.fn(),
-		showError: vi.fn(),
-		loopModeEnabled: false,
-		focusedAgentId: undefined,
-	} as unknown as InteractiveModeContext;
-	return { ctx, prompt, queueCompactionMessage };
+		session: { isStreaming: true, isCompacting: options.isCompacting ?? false },
+	});
+	return { ctx: t.ctx, editor: t.editor, prompt: t.session.prompt, queueCompactionMessage };
 }
 
 describe("message delivery setting", () => {
@@ -66,38 +29,43 @@ describe("message delivery setting", () => {
 	});
 
 	it("routes ordinary streaming input through default steering", async () => {
-		const { ctx, prompt } = makeContext();
+		const { ctx, editor, prompt } = makeContext();
 		const controller = new InputController(ctx);
 		controller.setupEditorSubmitHandler();
 
-		await ctx.editor.onSubmit?.("steer this turn");
+		await submitDraft(editor, "steer this turn");
 
-		expect(prompt).toHaveBeenCalledWith("steer this turn", {
-			streamingBehavior: "steer",
-			images: undefined,
-		});
+		expect(prompt).toHaveBeenCalledWith(
+			"steer this turn",
+			expect.objectContaining({ streamingBehavior: "steer", images: undefined }),
+		);
 	});
 
 	it("routes ordinary streaming input through the follow-up behavior when queued", async () => {
-		const { ctx, prompt } = makeContext({ messageDelivery: "queue" });
+		const { ctx, editor, prompt } = makeContext({ messageDelivery: "queue" });
 		const controller = new InputController(ctx);
 		controller.setupEditorSubmitHandler();
 
-		await ctx.editor.onSubmit?.("send after this turn");
+		await submitDraft(editor, "send after this turn");
 
-		expect(prompt).toHaveBeenCalledWith("send after this turn", {
-			streamingBehavior: "followUp",
-			images: undefined,
-		});
+		expect(prompt).toHaveBeenCalledWith(
+			"send after this turn",
+			expect.objectContaining({ streamingBehavior: "followUp", images: undefined }),
+		);
 	});
 
 	it("uses the selected channel for ordinary input queued during compaction", async () => {
-		const { ctx, queueCompactionMessage } = makeContext({ messageDelivery: "queue", isCompacting: true });
+		const { ctx, editor, queueCompactionMessage } = makeContext({ messageDelivery: "queue", isCompacting: true });
 		const controller = new InputController(ctx);
 		controller.setupEditorSubmitHandler();
 
-		await ctx.editor.onSubmit?.("send after compaction");
+		await submitDraft(editor, "send after compaction");
 
-		expect(queueCompactionMessage).toHaveBeenCalledWith("send after compaction", "followUp", undefined);
+		expect(queueCompactionMessage).toHaveBeenCalledWith(
+			"send after compaction",
+			"followUp",
+			undefined,
+			expect.anything(),
+		);
 	});
 });

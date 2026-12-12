@@ -1,4 +1,4 @@
-import type { LivePhase } from "@oh-my-pi/pi-tui/apps/live-visualizer";
+import type { LivePhase } from "../modes/view-model/apps/live-visualizer";
 
 /** Wire protocol version of the SSH live bridge; bumped on any frame-shape change. */
 export const LIVE_BRIDGE_PROTO = 1;

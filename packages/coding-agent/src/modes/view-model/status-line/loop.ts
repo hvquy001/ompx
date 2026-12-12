@@ -1,0 +1,32 @@
+/** A `/loop --while` / `/loop --until` continue-condition. */
+export interface LoopConditionConfig {
+	/** Shell command line, run through the user's configured shell. */
+	command: string;
+	/** `--until`: continue while the command *fails*. `--while`: while it succeeds. */
+	until: boolean;
+}
+
+export type LoopLimitRuntime =
+	| {
+			kind: "iterations";
+			initial: number;
+			remaining: number;
+	  }
+	| {
+			kind: "duration";
+			durationMs: number;
+			deadlineMs: number;
+	  }
+	/**
+	 * Fork `/loop` runtime (`modes/loop-limit.ts`): an interval cadence with a
+	 * bounded iteration count instead of the `--while`/`--until` condition form.
+	 */
+	| {
+			kind?: undefined;
+			intervalMs: number;
+			/** Absent when the fork runtime tracks cadence only (no bounded iteration count). */
+			initialIterations?: number;
+			remainingIterations?: number;
+			/** Where the loop re-enters: a fresh prompt, a compaction, or a session reset. */
+			context?: "prompt" | "compact" | "reset";
+	  };

@@ -21,15 +21,11 @@ import superReviewSnapcompactNote from "../prompts/system/super-review-snapcompa
 import superReviewSystemPrompt from "../prompts/system/super-review-system.md" with { type: "text" };
 import superReviewUserPrompt from "../prompts/system/super-review-user.md" with { type: "text" };
 import superReviewDescription from "../prompts/tools/super-review.md" with { type: "text" };
-import {
-	type ConfiguredThinkingLevel,
-	concreteThinkingLevel,
-	resolveThinkingLevelForModel,
-	toReasoningEffort,
-} from "@oh-my-pi/pi-tui/thinking";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
+import { concreteThinkingLevel, resolveThinkingLevelForModel, toReasoningEffort } from "../thinking/levels";
 import type { ToolSession } from ".";
 import { formatPathRelativeToCwd } from "./path-utils";
-import { parseLineRanges } from "@oh-my-pi/pi-tui/tools/line-ranges";
+import { parseLineRanges } from "./line-ranges";
 import { ToolError } from "./tool-errors";
 
 const SUPER_REVIEW_ROLE = formatModelRoleAlias("super_review");
@@ -293,10 +289,10 @@ function attachmentPromptMetadata(attachments: PreparedAttachment[]): PreparedAt
 	return attachments.map(attachment => ({ ...attachment, content: "" }));
 }
 
-function passesSnapcompactGate(text: string, model: Model<Api>, shape: snapcompact.Shape): boolean {
+async function passesSnapcompactGate(text: string, model: Model<Api>, shape: snapcompact.Shape): Promise<boolean> {
 	const textTokens = new Tokenizer(model).countTokens(text);
 	if (textTokens < MIN_SNAPCOMPACT_TOKENS) return false;
-	const frameCount = snapcompact.frames(text, { shape });
+	const frameCount = await snapcompact.frames(text, { shape });
 	if (frameCount <= 0) return false;
 	if (frameCount > snapcompact.providerImageBudget(model)) return false;
 	return frameCount * shape.frameTokenEstimate <= textTokens * SNAPCOMPACT_SAVINGS_MARGIN;
@@ -311,7 +307,7 @@ async function renderReviewContent(
 	if (!canUseSnapcompact(model)) return [{ type: "text", text: textPrompt }];
 	const imageMaterial = renderReviewImageMaterial(params, attachments);
 	const shape = snapcompact.resolveShape(model);
-	if (!passesSnapcompactGate(imageMaterial, model, shape)) return [{ type: "text", text: textPrompt }];
+	if (!(await passesSnapcompactGate(imageMaterial, model, shape))) return [{ type: "text", text: textPrompt }];
 	const frames = await snapcompact.renderMany(imageMaterial, {
 		shape,
 		maxFrames: snapcompact.providerImageBudget(model),

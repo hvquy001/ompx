@@ -13,20 +13,25 @@ import { renderDelimitedThinking, renderToolInventory } from "@oh-my-pi/pi-ai/di
 import { formatDuration, getBlobsDir } from "@oh-my-pi/pi-utils";
 import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import { YAML } from "bun";
-import { canonicalizeMessage } from "@oh-my-pi/pi-tui/chat/thinking-display";
+import { canonicalizeMessage } from "./transcript/thinking-display";
 import { BlobStore, isBlobRef, parseBlobRef } from "./blob-store";
 import {
-	type BashExecutionMessage,
 	type BranchSummaryMessage,
 	bashExecutionToText,
 	type CompactionSummaryMessage,
-	type CustomMessage,
-	type FileMentionMessage,
-	type HookMessage,
-	type PythonExecutionMessage,
 	pythonExecutionToText,
 } from "./messages";
+import type {
+	BashExecutionMessage,
+	CustomMessage,
+	FileMentionMessage,
+	HookMessage,
+	PythonExecutionMessage,
+} from "./transcript/messages";
 import { ANONYMIZED_REVIEW_NOTE } from "./session-anonymizer";
+import { compactionLabel, IDLE_COMPACTION_MARKER_MESSAGE_TYPE } from "./compaction/labels";
+import { compactionMarkerLabel } from "./compaction/transcript-label";
+import { portableCompactionSymbols } from "./compaction/portable-symbols";
 
 /** Minimal tool shape for dump output (matches AgentTool fields used by formatSessionDumpText). */
 export interface SessionDumpToolInfo {
@@ -144,7 +149,7 @@ const CUSTOM_TYPE_ACRONYMS: Readonly<Record<string, string>> = {
 	rpc: "RPC",
 	ttsr: "TTSR",
 	tui: "TUI",
-	xdev: "XDev",
+	toolCommands: "XDev",
 };
 
 function systemNoticeTitle(customType: string): string {
@@ -170,9 +175,17 @@ function customMessageText(message: CustomMessage | HookMessage): string {
 }
 
 function appendCustomMessage(lines: string[], message: CustomMessage | HookMessage): void {
+	if (message.customType === IDLE_COMPACTION_MARKER_MESSAGE_TYPE) {
+		lines.push(`## ${compactionMarkerLabel(message.details, portableCompactionSymbols)}${headingStamp(message)}\n`);
+		return;
+	}
 	const content = customMessageText(message);
 	if (!/^<system-notice(?:\s|>)/.test(content.trimStart())) {
-		lines.push(`## ${message.customType}${headingStamp(message)}\n`);
+		const label =
+			message.customType === "handoff"
+				? compactionLabel("handoff", "done", portableCompactionSymbols)
+				: message.customType;
+		lines.push(`## ${label}${headingStamp(message)}\n`);
 		lines.push(content);
 		lines.push("\n");
 		return;
@@ -289,7 +302,13 @@ function appendMarkdownTranscript(lines: string[], messages: readonly AgentMessa
 				lines.push("\n");
 			}
 		} else if (msg.role === "custom" || msg.role === "hookMessage") {
-			appendCustomMessage(lines, msg as CustomMessage | HookMessage);
+			if (
+				msg.role === "hookMessage" ||
+				!msg.excludeFromContext ||
+				(msg.display && msg.customType === IDLE_COMPACTION_MARKER_MESSAGE_TYPE)
+			) {
+				appendCustomMessage(lines, msg as CustomMessage | HookMessage);
+			}
 		} else if (msg.role === "branchSummary") {
 			const branchMsg = msg as BranchSummaryMessage;
 			lines.push(`## Branch Summary${headingStamp(msg)}\n`);
@@ -298,7 +317,9 @@ function appendMarkdownTranscript(lines: string[], messages: readonly AgentMessa
 			lines.push("\n");
 		} else if (msg.role === "compactionSummary") {
 			const compactMsg = msg as CompactionSummaryMessage;
-			lines.push(`## Compaction Summary${headingStamp(msg)}\n`);
+			lines.push(
+				`## ${compactionLabel(compactMsg.method, "done", portableCompactionSymbols)}${headingStamp(msg)}\n`,
+			);
 			lines.push(`(${compactMsg.tokensBefore} tokens before compaction)\n`);
 			lines.push(compactMsg.summary);
 			lines.push("\n");

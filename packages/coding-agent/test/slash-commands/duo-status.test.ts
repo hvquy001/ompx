@@ -24,9 +24,9 @@ afterEach(() => {
 function createRuntimeHarness() {
 	const showStatus = vi.fn();
 	const showError = vi.fn();
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 	const ctx = {
-		editor: { setText } as unknown as InteractiveModeContext["editor"],
+		composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 		session: {
 			getDuoStatus: () => ({
 				phase: "executing",
@@ -41,7 +41,7 @@ function createRuntimeHarness() {
 		showStatus,
 		showError,
 	} as unknown as InteractiveModeContext;
-	return { runtime: { ctx }, showStatus, showError, setText };
+	return { runtime: { ctx }, showStatus, showError, clearDraft };
 }
 
 async function duoStatusText(): Promise<string> {

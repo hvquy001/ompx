@@ -1,9 +1,9 @@
 A peer coding agent managed by Herdr just finished its work in another pane.
 
-- pane: `{{paneId}}`{{#if name}} — named agent `{{name}}`{{/if}}
+- pane: `{{paneId}}`{% if name %} — named agent `{{name}}`{% endif %}
 - agent: {{agent}}
-- state: {{status}}{{#if workedSeconds}} (worked ~{{workedSeconds}}s){{/if}}
-{{#if title}}- its last reported task: {{title}}{{/if}}
+- state: {{status}}{% if workedSeconds %} (worked ~{{workedSeconds}}s){% endif %}
+{% if title %}- its last reported task: {{title}}{% endif %}
 
 Read what it produced, then decide the next step yourself:
 

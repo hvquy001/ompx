@@ -1,11 +1,8 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { Component } from "@oh-my-pi/pi-tui";
-import { Text } from "@oh-my-pi/pi-tui";
+import { toolCommandNames } from "../exec/tool-command-host";
 import { prompt } from "@oh-my-pi/pi-utils";
-import { XD_URL_PREFIX } from "@oh-my-pi/pi-tui/tools/xd-url";
-import type { RenderResultOptions } from "../extensibility/custom-tools/types";
-import type { Theme } from "@oh-my-pi/pi-tui/theme";
+
 import searchToolBm25Description from "../prompts/tools/search-tool-bm25.md" with { type: "text" };
 import {
 	buildDiscoverableToolSearchIndex,
@@ -17,27 +14,10 @@ import {
 	searchDiscoverableTools,
 	summarizeDiscoverableTools,
 } from "../tool-discovery/tool-index";
-import {
-	CachedOutputBlock,
-	markFramedBlockComponent,
-	renderStatusLine,
-	truncateToWidth,
-} from "@oh-my-pi/pi-tui/render";
 import type { ToolSession } from ".";
-import {
-	formatCount,
-	formatExpandHint,
-	formatMoreItems,
-	replaceTabs,
-	TRUNCATE_LENGTHS,
-} from "@oh-my-pi/pi-tui/render/render-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "./tool-errors";
 
 const DEFAULT_LIMIT = 8;
-const TOOL_DISCOVERY_TITLE = "Tool Discovery";
-const COLLAPSED_MATCH_LIMIT = 5;
-const MATCH_LABEL_LEN = 72;
-const MATCH_DESCRIPTION_LEN = 96;
 
 const searchToolBm25Schema = type({
 	query: type("string").describe("tool search query"),
@@ -46,7 +26,7 @@ const searchToolBm25Schema = type({
 
 type SearchToolBm25Params = typeof searchToolBm25Schema.infer;
 
-interface SearchToolBm25Match {
+export interface SearchToolBm25Match {
 	name: string;
 	label: string;
 	description: string;
@@ -77,14 +57,14 @@ function formatMatch(tool: DiscoverableTool, score: number): SearchToolBm25Match
 	};
 }
 
-function buildSearchToolBm25Content(details: SearchToolBm25Details, mountedDevices: string[]): string {
+function buildSearchToolBm25Content(details: SearchToolBm25Details, mountedCommands: string[]): string {
 	return JSON.stringify({
 		query: details.query,
 		activated_tools: details.activated_tools,
-		// Activated tools mounted under xd:// run through `write`, not as native
-		// calls. Naming the path here keeps them usable before the next user
+		// Activated tools mounted as tool commands run through `bash`, not as native
+		// calls. Naming them here keeps them usable before the next user
 		// prompt delivers the mount notice (the system prompt stays unchanged).
-		...(mountedDevices.length > 0 && { mounted_devices: mountedDevices }),
+		...(mountedCommands.length > 0 && { mounted_commands: mountedCommands }),
 		match_count: details.tools.length,
 		total_tools: details.total_tools,
 	});
@@ -171,49 +151,6 @@ export function renderSearchToolBm25Description(discoverableTools: DiscoverableT
 	});
 }
 
-function renderMatchLines(match: SearchToolBm25Match, theme: Theme): string[] {
-	const safeServerName = match.server_name ? replaceTabs(match.server_name) : undefined;
-	const safeLabel = replaceTabs(match.label);
-	const safeDescription = replaceTabs(match.description.trim());
-	const metaParts: string[] = [];
-	if (safeServerName) metaParts.push(theme.fg("muted", safeServerName));
-	metaParts.push(theme.fg("dim", `score ${match.score.toFixed(3)}`));
-	const metaSep = theme.fg("dim", theme.sep.dot);
-	const metaSuffix = metaParts.length > 0 ? ` ${metaParts.join(metaSep)}` : "";
-	const lines = [`${theme.fg("accent", truncateToWidth(safeLabel, MATCH_LABEL_LEN))}${metaSuffix}`];
-	if (safeDescription) {
-		lines.push(theme.fg("muted", truncateToWidth(safeDescription, MATCH_DESCRIPTION_LEN)));
-	}
-	return lines;
-}
-
-function renderMatchBullets(tools: SearchToolBm25Match[], expanded: boolean, theme: Theme): string[] {
-	const shown = expanded ? tools.length : Math.min(tools.length, COLLAPSED_MATCH_LIMIT);
-	const bullet = theme.fg("dim", theme.format.bullet);
-	const lines: string[] = [];
-	for (let i = 0; i < shown; i++) {
-		const itemLines = renderMatchLines(tools[i]!, theme);
-		lines.push(`${bullet} ${itemLines[0]}`);
-		for (let j = 1; j < itemLines.length; j++) {
-			lines.push(`  ${itemLines[j]}`);
-		}
-	}
-	const remaining = tools.length - shown;
-	if (remaining > 0) {
-		const hint = formatExpandHint(theme, expanded, true);
-		lines.push(`${theme.fg("muted", formatMoreItems(remaining, "tool"))}${hint ? ` ${hint}` : ""}`);
-	}
-	return lines;
-}
-
-function renderFallbackResult(text: string, theme: Theme): Component {
-	const header = renderStatusLine({ icon: "warning", title: TOOL_DISCOVERY_TITLE }, theme);
-	const bodyLines = (text || "Tool discovery completed")
-		.split("\n")
-		.map(line => theme.fg("dim", truncateToWidth(replaceTabs(line), TRUNCATE_LENGTHS.LINE)));
-	return new Text([header, ...bodyLines].join("\n"), 0, 0);
-}
-
 function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(item => typeof item === "string");
 }
@@ -232,7 +169,7 @@ function isSearchToolBm25Match(value: unknown): value is SearchToolBm25Match {
 	);
 }
 
-function isSearchToolBm25Details(value: unknown): value is SearchToolBm25Details {
+export function isSearchToolBm25Details(value: unknown): value is SearchToolBm25Details {
 	if (typeof value !== "object" || value === null) return false;
 	const details = value as Partial<SearchToolBm25Details>;
 	return (
@@ -328,86 +265,11 @@ export class SearchToolBm25Tool implements AgentTool<typeof searchToolBm25Schema
 			tools: ranked.map(result => formatMatch(result.tool, result.score)),
 		};
 
-		const mountedNames = this.session.xdev?.mountedNames;
-		const mountedDevices = mountedNames
-			? activated.filter(name => mountedNames.has(name)).map(name => `${XD_URL_PREFIX}${name}`)
-			: [];
+		const mountedCommands = new Set(toolCommandNames(this.session));
+		const mountedNames = activated.filter(name => mountedCommands.has(name));
 		return {
-			content: [{ type: "text", text: buildSearchToolBm25Content(details, mountedDevices) }],
+			content: [{ type: "text", text: buildSearchToolBm25Content(details, mountedNames) }],
 			details,
 		};
 	}
 }
-
-export const searchToolBm25Renderer = {
-	renderCall(args: SearchToolBm25Params, _options: RenderResultOptions, uiTheme: Theme): Component {
-		const query = typeof args.query === "string" ? replaceTabs(args.query.trim()) : "";
-		const meta = args.limit ? [`limit:${args.limit}`] : [];
-		const header = renderStatusLine(
-			{ icon: "pending", title: TOOL_DISCOVERY_TITLE, description: query || "(empty query)", meta },
-			uiTheme,
-		);
-		return new Text(header, 0, 0);
-	},
-
-	renderResult(
-		result: { content: Array<{ type: string; text?: string }>; details?: SearchToolBm25Details; isError?: boolean },
-		options: RenderResultOptions,
-		uiTheme: Theme,
-	): Component {
-		if (result.isError || !isSearchToolBm25Details(result.details)) {
-			const fallbackText = result.content
-				.filter(part => part.type === "text")
-				.map(part => part.text)
-				.filter((text): text is string => typeof text === "string" && text.length > 0)
-				.join("\n");
-			return renderFallbackResult(fallbackText, uiTheme);
-		}
-
-		const { details } = result;
-		const meta = [
-			formatCount("match", details.tools.length),
-			`${details.active_selected_tools.length} active`,
-			`${details.total_tools} total`,
-			`limit:${details.limit}`,
-		];
-		const safeQuery = replaceTabs(details.query);
-		const header = renderStatusLine(
-			{
-				...(details.tools.length > 0
-					? { iconOverride: uiTheme.fg("accent", uiTheme.symbol("icon.search")) }
-					: { icon: "warning" as const }),
-				title: TOOL_DISCOVERY_TITLE,
-				description: truncateToWidth(safeQuery, MATCH_LABEL_LEN),
-				meta,
-			},
-			uiTheme,
-		);
-		if (details.tools.length === 0) {
-			const emptyMessage =
-				details.total_tools === 0 ? "No discoverable tools are currently loaded." : "No matching tools found.";
-			return new Text(`${header}\n${uiTheme.fg("muted", emptyMessage)}`, 0, 0);
-		}
-
-		// Inlined from the fork's `framedBlock` helper (no pi-tui equivalent).
-		const outputBlock = new CachedOutputBlock();
-		return markFramedBlockComponent({
-			render: (width: number) =>
-				outputBlock.render(
-					{
-						header,
-						sections: [{ lines: renderMatchBullets(details.tools, options.expanded ?? false, uiTheme) }],
-						state: "success",
-						borderColor: "borderMuted",
-						applyBg: false,
-						width,
-					},
-					uiTheme,
-				),
-			invalidate: () => outputBlock.invalidate(),
-		});
-	},
-
-	mergeCallAndResult: true,
-	inline: true,
-};

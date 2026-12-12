@@ -5,6 +5,7 @@ import { getModelDashboardStats } from "../api";
 import { type ChartSeries, Legend, Sparkline, TimeChart, useHiddenSeries } from "../charts";
 import { buildModelColorLookup, modelKey, OTHER_COLOR } from "../data/colors";
 import {
+	formatAiCredits,
 	formatCompact,
 	formatDurationMs,
 	formatErrorRate,
@@ -515,6 +516,7 @@ function ModelDetail({
 								label: "Delegation reminders",
 								value: `${formatInteger(model.delegationReminderCount)} (${formatPercent(model.delegationReminderRate)})`,
 							},
+							{ key: "aiu", label: "AI credits", value: formatAiCredits(model.totalAiuNano) },
 						]}
 					/>
 				</div>

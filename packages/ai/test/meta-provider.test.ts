@@ -1,13 +1,33 @@
-import { afterEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, expect, it, test, vi } from "bun:test";
+import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
-import { getEnvApiKey } from "@oh-my-pi/pi-ai/env-api-key";
 import type { Context, FetchImpl, Model, ModelSpec } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { providerEntry, seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
 import { DEFAULT_MODEL_PER_PROVIDER, PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
+import { expectBearerProbe, inspectPayload, loginAttempt, userContext } from "./helpers/uai9";
+
+const model = buildModel(seedModels<"openai-responses">("meta")[0]!);
+
+test.each([Effort.XHigh, Effort.Minimal])(
+	"sends Meta native %s effort and requests encrypted replay state",
+	async reasoning => {
+		const { payload } = await inspectPayload<{ reasoning: unknown; include: unknown }>(observer =>
+			streamOpenAIResponses(model, userContext("hello"), { ...observer, apiKey: "meta-test-key", reasoning }),
+		);
+		expect(payload.reasoning).toEqual({ effort: reasoning, summary: "auto" });
+		expect(payload.include).toEqual(["reasoning.encrypted_content"]);
+	},
+);
+
+test("validates Meta keys against the models endpoint without running inference", async () => {
+	const { login, requests } = loginAttempt("meta", " meta-test-key ", () => Response.json({ data: [] }));
+	expect(await login()).toBe("meta-test-key");
+	expectBearerProbe(requests, "https://api.meta.ai/v1/models", "meta-test-key");
+});
 
 const META_BASE_URL = "https://api.meta.ai/v1";
 const META_MODEL_ID = "muse-spark-1.1";
@@ -20,8 +40,6 @@ const ORIGINAL_ENV = {
 	META_API_KEY: Bun.env.META_API_KEY,
 	MODEL_API_KEY: Bun.env.MODEL_API_KEY,
 } as const;
-
-const loginMeta = getProviderDefinition("meta")!.login!;
 
 const testContext: Context = {
 	messages: [{ role: "user", content: "Return one sentence.", timestamp: 1 }],
@@ -43,16 +61,15 @@ function abortedSignal(): AbortSignal {
 }
 
 function captureResponsesPayload(
-	model: Model<"openai-responses">,
+	responsesModel: Model<"openai-responses">,
 	maxTokens: number,
-	reasoning: Effort = Effort.High,
 ): Promise<Record<string, unknown>> {
 	const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>();
-	streamOpenAIResponses(model, testContext, {
+	streamOpenAIResponses(responsesModel, testContext, {
 		apiKey: "LLM|meta-test-key",
 		maxTokens,
 		maxTokensExplicit: true,
-		reasoning,
+		reasoning: Effort.High,
 		signal: abortedSignal(),
 		onPayload: payload => resolve(payload as Record<string, unknown>),
 	});
@@ -66,126 +83,96 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("Meta Model API provider", () => {
-	it("registers the provider, default model, catalog discovery, and login entry", () => {
-		// The catalog table moved to the compiled KDL entries (`providerEntry`).
-		const catalogEntry = providerEntry("meta");
-		expect(catalogEntry?.defaultModel).toBe(META_MODEL_ID);
-		expect(catalogEntry?.envVars).toEqual(["META_MODEL_API_KEY", "META_API_KEY"]);
-		expect(DEFAULT_MODEL_PER_PROVIDER.meta).toBe(META_MODEL_ID);
+it("registers the Meta provider, default model, catalog discovery, and login entry", () => {
+	// The catalog table moved to the compiled KDL entries (`providerEntry`).
+	const catalogEntry = providerEntry("meta");
+	expect(catalogEntry?.defaultModel).toBe(META_MODEL_ID);
+	expect(catalogEntry?.envVars).toEqual(["META_MODEL_API_KEY", "META_API_KEY"]);
+	expect(DEFAULT_MODEL_PER_PROVIDER.meta).toBe(META_MODEL_ID);
 
-		const descriptor = PROVIDER_DESCRIPTORS.find(entry => entry.providerId === "meta");
-		expect(descriptor?.catalogDiscovery).toEqual({
-			label: "Meta Model API",
-			envVars: ["META_MODEL_API_KEY", "META_API_KEY"],
-		});
-		expect(getProviderDefinition("meta")?.name).toBe("Meta Model API");
+	const descriptor = PROVIDER_DESCRIPTORS.find(entry => entry.providerId === "meta");
+	expect(descriptor?.catalogDiscovery).toEqual({
+		label: "Meta Model API",
+		envVars: ["META_MODEL_API_KEY", "META_API_KEY"],
 	});
+	expect(getProviderDefinition("meta")?.name).toBe("Meta Model API");
+});
 
-	it("only resolves Meta-scoped API-key environment variables", () => {
-		delete Bun.env.META_MODEL_API_KEY;
-		delete Bun.env.META_API_KEY;
-		Bun.env.MODEL_API_KEY = "unrelated-provider-key";
-		expect(getEnvApiKey("meta")).toBeUndefined();
-		Bun.env.META_API_KEY = "short-alias-key";
-		expect(getEnvApiKey("meta")).toBe("short-alias-key");
-		Bun.env.META_MODEL_API_KEY = "specific-key";
-		expect(getEnvApiKey("meta")).toBe("specific-key");
-	});
+it("only resolves Meta-scoped API-key environment variables", () => {
+	delete Bun.env.META_MODEL_API_KEY;
+	delete Bun.env.META_API_KEY;
+	Bun.env.MODEL_API_KEY = "unrelated-provider-key";
+	expect(getEnvApiKey("meta")).toBeUndefined();
+	Bun.env.META_API_KEY = "short-alias-key";
+	expect(getEnvApiKey("meta")).toBe("short-alias-key");
+	Bun.env.META_MODEL_API_KEY = "specific-key";
+	expect(getEnvApiKey("meta")).toBe("specific-key");
+});
 
-	// Meta has no models.dev feed: since the KDL provider compilation, its rows come
-	// from the reviewed seed in `providers/meta.kdl` plus authenticated `/v1/models`
-	// discovery, and `generate-models.ts` deliberately excludes it from reference
-	// fills. The models.dev mapping case was removed with that architecture.
+// Meta has no models.dev feed: since the KDL provider compilation, its rows come
+// from the reviewed seed in `providers/meta.kdl` plus authenticated `/v1/models`
+// discovery, and `generate-models.ts` deliberately excludes it from reference
+// fills. The models.dev mapping case was removed with that architecture.
 
-	it("discovers Meta models through the authenticated OpenAI-compatible models endpoint", async () => {
-		const fetchMock: FetchImpl = vi.fn(
-			async () =>
-				new Response(JSON.stringify({ data: [{ id: META_MODEL_ID, object: "model" }] }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				}),
-		) as unknown as FetchImpl;
-		const descriptor = PROVIDER_DESCRIPTORS.find(entry => entry.providerId === "meta");
-		const options = descriptor?.createModelManagerOptions({ apiKey: "LLM|meta-test-key", fetch: fetchMock });
-		const models = await options?.fetchDynamicModels?.();
-
-		expect(fetchMock).toHaveBeenCalledWith(
-			`${META_BASE_URL}/models`,
-			expect.objectContaining({
-				method: "GET",
-				headers: expect.objectContaining({ Authorization: "Bearer LLM|meta-test-key" }),
+it("discovers Meta models through the authenticated OpenAI-compatible models endpoint", async () => {
+	const fetchMock: FetchImpl = vi.fn(
+		async () =>
+			new Response(JSON.stringify({ data: [{ id: META_MODEL_ID, object: "model" }] }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
 			}),
-		);
-		expect(models).toHaveLength(1);
-		expect(models?.[0]).toMatchObject({
-			id: META_MODEL_ID,
-			provider: "meta",
-			api: "openai-responses",
-			baseUrl: META_BASE_URL,
-			contextWindow: META_CONTEXT_WINDOW,
-			maxTokens: META_MAX_OUTPUT_TOKENS,
-			cost: META_COST,
-		});
+	) as unknown as FetchImpl;
+	const descriptor = PROVIDER_DESCRIPTORS.find(entry => entry.providerId === "meta");
+	const options = descriptor?.createModelManagerOptions({ apiKey: "LLM|meta-test-key", fetch: fetchMock });
+	const models = await options?.fetchDynamicModels?.();
+
+	expect(fetchMock).toHaveBeenCalledWith(
+		`${META_BASE_URL}/models`,
+		expect.objectContaining({
+			method: "GET",
+			headers: expect.objectContaining({ Authorization: "Bearer LLM|meta-test-key" }),
+		}),
+	);
+	expect(models).toHaveLength(1);
+	expect(models?.[0]).toMatchObject({
+		id: META_MODEL_ID,
+		provider: "meta",
+		api: "openai-responses",
+		baseUrl: META_BASE_URL,
+		contextWindow: META_CONTEXT_WINDOW,
+		maxTokens: META_MAX_OUTPUT_TOKENS,
+		cost: META_COST,
 	});
+});
 
-	it("sends the full documented 128K output budget through the Responses API", async () => {
-		const model = getBundledModel("meta", META_MODEL_ID) as Model<"openai-responses">;
-		expect(model).toBeDefined();
-		expect(model.contextWindow).toBe(META_CONTEXT_WINDOW);
-		expect(model.maxTokens).toBe(META_MAX_OUTPUT_TOKENS);
-		expect(model.cost).toEqual(META_COST);
+it("sends the full documented 128K output budget through the Responses API", async () => {
+	const bundled = getBundledModel("meta", META_MODEL_ID) as Model<"openai-responses">;
+	expect(bundled).toBeDefined();
+	expect(bundled.contextWindow).toBe(META_CONTEXT_WINDOW);
+	expect(bundled.maxTokens).toBe(META_MAX_OUTPUT_TOKENS);
+	expect(bundled.cost).toEqual(META_COST);
 
-		const payload = await captureResponsesPayload(model, META_MAX_OUTPUT_TOKENS);
-		expect(payload.max_output_tokens).toBe(META_MAX_OUTPUT_TOKENS);
-		expect(payload.include).toEqual(["reasoning.encrypted_content"]);
-		expect(payload.reasoning).toEqual({ effort: "high", summary: "auto" });
-		expect(payload.store).toBe(false);
-	});
+	const payload = await captureResponsesPayload(bundled, META_MAX_OUTPUT_TOKENS);
+	expect(payload.max_output_tokens).toBe(META_MAX_OUTPUT_TOKENS);
+	expect(payload.include).toEqual(["reasoning.encrypted_content"]);
+	expect(payload.reasoning).toEqual({ effort: "high", summary: "auto" });
+	expect(payload.store).toBe(false);
+});
 
-	it("keeps the 64K safety clamp for providers without an explicit override", async () => {
-		const generic = buildModel({
-			id: "generic-responses-model",
-			name: "Generic Responses Model",
-			api: "openai-responses",
-			provider: "custom",
-			baseUrl: "https://example.test/v1",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: META_CONTEXT_WINDOW,
-			maxTokens: META_MAX_OUTPUT_TOKENS,
-		} satisfies ModelSpec<"openai-responses">);
+it("keeps the 64K safety clamp for providers without an explicit override", async () => {
+	const generic = buildModel({
+		id: "generic-responses-model",
+		name: "Generic Responses Model",
+		api: "openai-responses",
+		provider: "custom",
+		baseUrl: "https://example.test/v1",
+		reasoning: false,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: META_CONTEXT_WINDOW,
+		maxTokens: META_MAX_OUTPUT_TOKENS,
+	} satisfies ModelSpec<"openai-responses">);
 
-		const payload = await captureResponsesPayload(generic, META_MAX_OUTPUT_TOKENS);
-		expect(payload.max_output_tokens).toBe(64_000);
-	});
-
-	it("preserves Meta's native xhigh and minimal reasoning efforts", async () => {
-		const model = getBundledModel("meta", META_MODEL_ID) as Model<"openai-responses">;
-		const xhighPayload = await captureResponsesPayload(model, META_MAX_OUTPUT_TOKENS, Effort.XHigh);
-		const minimalPayload = await captureResponsesPayload(model, META_MAX_OUTPUT_TOKENS, Effort.Minimal);
-
-		expect(xhighPayload.reasoning).toEqual({ effort: "xhigh", summary: "auto" });
-		expect(xhighPayload.include).toEqual(["reasoning.encrypted_content"]);
-		expect(minimalPayload.reasoning).toEqual({ effort: "minimal", summary: "auto" });
-	});
-
-	it("validates pasted keys against Meta's models endpoint without running inference", async () => {
-		let requestedUrl = "";
-		let authorization = "";
-		const apiKey = await loginMeta({
-			onAuth: () => {},
-			onPrompt: async () => " meta-test-key ",
-			fetch: (input, init) => {
-				requestedUrl = String(input);
-				authorization = new Headers(init?.headers).get("Authorization") ?? "";
-				return Promise.resolve(Response.json({ data: [{ id: META_MODEL_ID }] }));
-			},
-		});
-
-		expect(apiKey).toBe("meta-test-key");
-		expect(requestedUrl).toBe(`${META_BASE_URL}/models`);
-		expect(authorization).toBe("Bearer meta-test-key");
-	});
+	const payload = await captureResponsesPayload(generic, META_MAX_OUTPUT_TOKENS);
+	expect(payload.max_output_tokens).toBe(64_000);
 });

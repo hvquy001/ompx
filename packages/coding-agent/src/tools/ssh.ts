@@ -1,24 +1,19 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
 import type { ToolExample } from "@oh-my-pi/pi-ai";
-import type { Component } from "@oh-my-pi/pi-tui";
 import { prompt } from "@oh-my-pi/pi-utils";
 import type { SSHHost } from "../capability/ssh";
 import { sshCapability } from "../capability/ssh";
 import { loadCapability } from "../discovery";
-import type { RenderResultOptions } from "../extensibility/custom-tools/types";
-import type { Theme } from "@oh-my-pi/pi-tui/theme";
 import sshDescriptionBase from "../prompts/tools/ssh.md" with { type: "text" };
-import { DEFAULT_MAX_BYTES, streamTailUpdates, TailBuffer } from "@oh-my-pi/pi-tui/tools/streaming-output";
+import { DEFAULT_MAX_BYTES, streamTailUpdates, TailBuffer } from "./streaming-output";
 import type { SSHHostInfo } from "../ssh/connection-manager";
 import { ensureHostInfo, getCachedHostInfoSync } from "../ssh/connection-manager";
 import { executeSSH } from "../ssh/ssh-executor";
 import type { ToolSession } from ".";
 import { truncateForPrompt } from "./approval";
-import { formatStyledTruncationWarning, type OutputMeta, stripOutputNotice } from "@oh-my-pi/pi-tui/tools/output-meta";
-import { capPreviewLines, replaceTabs } from "@oh-my-pi/pi-tui/render/render-utils";
-import { CachedOutputBlock, markFramedBlockComponent, renderStatusLine } from "@oh-my-pi/pi-tui/render";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import type { OutputMeta } from "./output-meta-format";
+import { ToolError } from "./tool-errors";
 import { toolResult } from "./tool-result";
 import { clampTimeout } from "./tool-timeouts";
 
@@ -192,14 +187,11 @@ export class SshTool implements AgentTool<typeof sshSchema, SSHToolDetails> {
 		const timeoutMs = timeoutSec * 1000;
 
 		const tailBuffer = new TailBuffer(DEFAULT_MAX_BYTES);
-		const { path: artifactPath, id: artifactId } = (await this.session.allocateOutputArtifact?.("ssh")) ?? {};
-
 		const result = await executeSSH(hostConfig, remoteCommand, {
 			timeout: timeoutMs,
 			signal,
 			compatEnabled: hostInfo.compatEnabled,
-			artifactPath,
-			artifactId,
+			allocateArtifact: this.session.allocateOutputArtifact,
 			onChunk: streamTailUpdates(tailBuffer, onUpdate),
 		});
 
@@ -232,172 +224,3 @@ export async function loadSshTool(session: ToolSession): Promise<SshTool | null>
 
 	return new SshTool(session, hostNames, hostsByName, description);
 }
-
-// =============================================================================
-// TUI Renderer
-// =============================================================================
-
-interface SshRenderArgs {
-	host?: string;
-	command?: string;
-	timeout?: number;
-}
-
-/** Whether the painted call args still carry the streamed raw-JSON buffer —
- *  the shape that renders the `⏳ SSH: […]` / `$ …` placeholder. */
-function hasStreamedRenderArgs(args: unknown): boolean {
-	if (args == null || typeof args !== "object" || !("__partialJson" in args)) return false;
-	return typeof args.__partialJson === "string";
-}
-
-interface SshRenderContext {
-	/** Visual lines for truncated output (pre-computed by tool-execution) */
-	visualLines?: string[];
-	/** Number of lines skipped */
-	skippedCount?: number;
-	/** Total visual lines */
-	totalVisualLines?: number;
-}
-
-function formatSshCommandLines(command: string, uiTheme: Theme): string[] {
-	const sanitized = replaceTabs(command);
-	const rawLines = sanitized.length > 0 ? sanitized.split("\n") : ["…"];
-	const prefix = uiTheme.fg("dim", "$ ");
-	return rawLines.map((line, i) => (i === 0 ? `${prefix}${line}` : line));
-}
-
-export const sshToolRenderer = {
-	animatedPendingPreview: true,
-	renderCall(args: SshRenderArgs, options: RenderResultOptions, uiTheme: Theme): Component {
-		const host = args.host || "…";
-		const command = args.command ?? "";
-		const cmdLines = formatSshCommandLines(command, uiTheme);
-		const outputBlock = new CachedOutputBlock();
-		return markFramedBlockComponent({
-			render: (width: number): readonly string[] => {
-				const header = renderStatusLine(
-					{
-						icon: options.spinnerFrame !== undefined ? "running" : "pending",
-						spinnerFrame: options.spinnerFrame,
-						title: "SSH",
-						description: `[${host}]`,
-					},
-					uiTheme,
-				);
-				return outputBlock.render(
-					{
-						header,
-						state: options.spinnerFrame !== undefined ? "running" : "pending",
-						sections: [{ lines: capPreviewLines(cmdLines, uiTheme, { expanded: options.expanded }) }],
-						width,
-					},
-					uiTheme,
-				);
-			},
-			invalidate: () => {
-				outputBlock.invalidate();
-			},
-		});
-	},
-
-	renderResult(
-		result: {
-			content: Array<{ type: string; text?: string }>;
-			details?: SSHToolDetails;
-			isError?: boolean;
-		},
-		options: RenderResultOptions & { renderContext?: SshRenderContext },
-		uiTheme: Theme,
-		args?: SshRenderArgs,
-	): Component {
-		const details = result.details;
-		const host = args?.host || "…";
-		const command = args?.command ?? "";
-		const isError = result.isError === true;
-		const isPartial = options.isPartial === true;
-		const header = renderStatusLine(
-			isPartial
-				? { icon: "pending", title: "SSH", description: `[${host}]` }
-				: isError
-					? { icon: "error", title: "SSH", description: `[${host}]` }
-					: { iconOverride: uiTheme.styledSymbol("tool.ssh", "accent"), title: "SSH", description: `[${host}]` },
-			uiTheme,
-		);
-		const cmdLines = formatSshCommandLines(command, uiTheme);
-		const textContent = result.content?.find(c => c.type === "text")?.text ?? "";
-		const outputBlock = new CachedOutputBlock();
-
-		return markFramedBlockComponent({
-			render: (width: number): readonly string[] => {
-				// REACTIVE: read mutable options at render time
-				const { expanded, renderContext } = options;
-				// Strip LLM-facing notice so we don't echo it next to the styled warning.
-				const output = stripOutputNotice(textContent, details?.meta).trimEnd();
-				const outputLines: string[] = [];
-
-				if (output) {
-					if (expanded) {
-						outputLines.push(...output.split("\n").map(line => uiTheme.fg("toolOutput", line)));
-					} else if (renderContext?.visualLines) {
-						const { visualLines, skippedCount = 0, totalVisualLines = visualLines.length } = renderContext;
-						if (skippedCount > 0) {
-							outputLines.push(
-								uiTheme.fg(
-									"dim",
-									`… (${skippedCount} earlier lines, showing ${visualLines.length} of ${totalVisualLines}) (ctrl+o to expand)`,
-								),
-							);
-						}
-						const styledVisual = visualLines.map(line =>
-							line.includes("\x1b[") ? line : uiTheme.fg("toolOutput", line),
-						);
-						outputLines.push(...styledVisual);
-					} else {
-						const outputLinesRaw = output.split("\n");
-						const maxLines = 5;
-						const displayLines = outputLinesRaw.slice(0, maxLines);
-						const remaining = outputLinesRaw.length - maxLines;
-						outputLines.push(...displayLines.map(line => uiTheme.fg("toolOutput", line)));
-						if (remaining > 0) {
-							outputLines.push(uiTheme.fg("dim", `… (${remaining} more lines) (ctrl+o to expand)`));
-						}
-					}
-				}
-
-				if (details?.meta?.truncation) {
-					const warning = formatStyledTruncationWarning(details.meta, uiTheme);
-					if (warning) outputLines.push(warning);
-				}
-
-				return outputBlock.render(
-					{
-						header,
-						state: isPartial ? "pending" : isError ? "error" : "success",
-						sections: [
-							{
-								// Viewport-sized tail window in every state — streaming and final
-								// render identically; only ctrl+o uncaps.
-								lines: capPreviewLines(cmdLines, uiTheme, { expanded }),
-							},
-							{ label: uiTheme.fg("toolTitle", "Output"), lines: outputLines },
-						],
-						width,
-					},
-					uiTheme,
-				);
-			},
-			invalidate: () => {
-				outputBlock.invalidate();
-			},
-		});
-	},
-	mergeCallAndResult: true,
-	// Streamed args can initially render the SSH placeholder (`⏳ SSH: […]` /
-	// `$ …`), then the first partial result inserts the `Output` section and
-	// re-anchors the frame. Force a full repaint only at that streamed-placeholder
-	// seam so placeholder rows do not survive in viewport/native scrollback.
-	forceFirstResultViewportRepaint: hasStreamedRenderArgs,
-	// The provisional pending-result frame settles into the final `⇄ SSH: [host]`
-	// frame, so clear/replay the viewport at that topology flip too.
-	forceResultViewportRepaintOnSettle: true,
-};

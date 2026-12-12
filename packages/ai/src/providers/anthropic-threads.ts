@@ -37,6 +37,7 @@ import { $flag } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
 import type { Model } from "../types";
 import { normalizeExtraBetas } from "./anthropic-headers";
+import { claudeBillingHeaderPrefix } from "./claude-code-fingerprint";
 import type {
 	CacheControlEphemeral,
 	ContentBlockParam,
@@ -177,7 +178,10 @@ export class AnthropicThreadTurn {
 	 * `system`); the documented API contract rejects them.
 	 */
 	readonly #resendSystemAndTools: boolean;
-	/** Anchor this call continues from, taken off the chain when first planned. */
+	/**
+	 * Anchor this call continues from, taken off the chain when first planned;
+	 * a replay of a refused continue still bridges its breakpoints from it.
+	 */
 	#claimed: AnthropicThreadAnchor | undefined;
 	/** The server refused this call's continue: plan creates from now on. */
 	#forceCreate = false;
@@ -238,10 +242,11 @@ export class AnthropicThreadTurn {
 			}
 			request = { kind: "continue", body };
 		} else {
-			// A thread past its reuse window still leaves the previous request's
-			// prompt-cache entry alive (1 h on subscriber sessions). The full body's
-			// tail breakpoint reaches it only when the turn appended fewer blocks than
-			// the ~20-block lookback, so mark the first appended block as a continue does.
+			// A thread past its reuse window, or one the server refused to continue,
+			// still leaves the previous request's prompt-cache entry alive (1 h on
+			// subscriber sessions). The full body's tail breakpoint reaches it only
+			// when the turn appended fewer blocks than the ~20-block lookback, so mark
+			// the first appended block as a continue does.
 			const previous = this.#claimed ?? this.#chain.anchor;
 			const messages =
 				previous &&
@@ -274,7 +279,6 @@ export class AnthropicThreadTurn {
 		}
 		// Expired, unstored, already continued, in flight, or the fixed fields
 		// drifted: the conversation itself is fine, so replay it in full.
-		this.#claimed = undefined;
 		this.#chain.refusedContinues++;
 		if (this.#chain.refusedContinues >= MAX_REFUSED_CONTINUES) {
 			this.#disableChain();
@@ -346,7 +350,7 @@ function isThreadable(params: MessageCreateParamsStreaming): boolean {
 function fingerprintOf(params: MessageCreateParamsStreaming, betaHeader: string): ThreadFingerprint {
 	return {
 		model: params.model,
-		system: params.system,
+		system: fixedSystem(params.system),
 		tools: params.tools,
 		tool_choice: params.tool_choice,
 		thinking: params.thinking,
@@ -355,6 +359,16 @@ function fingerprintOf(params: MessageCreateParamsStreaming, betaHeader: string)
 		fallbacks: (params.fallbacks?.length ?? 0) > 0,
 		betas: [...new Set(normalizeExtraBetas(betaHeader))].sort().join(","),
 	};
+}
+
+/**
+ * `system` minus Claude Code's billing block. Its attribution (`cch`, `cc_prev_req`,
+ * prompt and turn ids) changes every request, and threaded Claude Code traffic
+ * sends it so: the API reads the billing line apart from the thread's fixed system.
+ */
+function fixedSystem(system: MessageCreateParamsStreaming["system"]): MessageCreateParamsStreaming["system"] {
+	if (!Array.isArray(system) || !system[0]?.text.startsWith(claudeBillingHeaderPrefix)) return system;
+	return system.slice(1);
 }
 
 /** Thread error code of a pre-stream failure: `error.details.error_code`, or a codeless thread 400. */

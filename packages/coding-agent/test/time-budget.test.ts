@@ -3,9 +3,9 @@ import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import type { SegmentContext } from "@oh-my-pi/pi-tui/status-line/segments";
-import { renderSegment } from "@oh-my-pi/pi-tui/status-line/segments";
-import { initTheme, theme } from "@oh-my-pi/pi-tui/theme";
+import type { StatusFacts } from "../src/ui/status/facts";
+import { effectiveStatusSettings, segmentView } from "../src/ui/status/segments";
+import { initTheme } from "../src/ui/theme/service";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -54,54 +54,9 @@ function createController() {
 	};
 }
 
-function createStatusContext(
-	snapshot: TimeBudgetSnapshot,
-	planMode: SegmentContext["planMode"] = null,
-): SegmentContext {
-	return {
-		session: {
-			getTimeBudgetSnapshot: () => snapshot,
-		} as unknown as SegmentContext["session"],
-		width: 120,
-		compactThinkingLevel: false,
-		options: {},
-		planMode,
-		loopMode: null,
-		prewalk: null,
-		goalMode: null,
-		vibeMode: null,
-		vim: null,
-		collab: null,
-		workPhase: null,
-		stream: null,
-		recording: false,
-		usageStats: {
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 0,
-			orchestrationInput: 0,
-			orchestrationOutput: 0,
-			orchestrationCacheRead: 0,
-			premiumRequests: 0,
-			cost: 0,
-			tokensPerSecond: null,
-		},
-		contextPercent: 0,
-		contextTokens: 0,
-		contextWindow: 0,
-		autoCompactEnabled: false,
-		compactionSpeculation: "idle",
-		speculationBlinkOn: true,
-		subagentCount: 0,
-		activeMs: 0,
-		turnElapsedMs: null,
-		activeRepo: null,
-		worktree: null,
-		git: { branch: null, status: null, pr: null },
-		usage: null,
-	};
+function renderBudgetMode(timeBudget: TimeBudgetSnapshot, plan = false) {
+	const mode = segmentView("mode", { timeBudget, plan } as StatusFacts, effectiveStatusSettings({}));
+	return { content: mode?.spans.map(span => span.t).join(""), style: mode?.spans.at(-1)?.s };
 }
 
 describe("time budget command parsing", () => {
@@ -343,12 +298,12 @@ describe("time budget slash and status surfaces", () => {
 			overtimeMs: 0,
 			overtimeLogged: false,
 		};
-		const activeRendered = renderSegment("mode", createStatusContext(active));
-		expect(Bun.stripANSI(activeRendered.content)).toContain("12m/30m · 18m left");
+		const activeRendered = renderBudgetMode(active);
+		expect(activeRendered.content).toContain("12m/30m · 18m left");
 
 		const warning = { ...active, activeMs: 25 * 60_000, remainingMs: 5 * 60_000 };
-		const warningRendered = renderSegment("mode", createStatusContext(warning));
-		expect(warningRendered.content).toBe(theme.fg("warning", "⏱ 25m/30m · 5m left"));
+		const warningRendered = renderBudgetMode(warning);
+		expect(warningRendered).toEqual({ content: "⏱ 25m/30m · 5m left", style: "warning" });
 
 		const overtime = {
 			...active,
@@ -357,27 +312,22 @@ describe("time budget slash and status surfaces", () => {
 			overtimeMs: 7 * 60_000,
 			overtimeLogged: true,
 		};
-		const overtimeRendered = renderSegment("mode", createStatusContext(overtime, { enabled: true, paused: false }));
-		expect(Bun.stripANSI(overtimeRendered.content)).toContain("Plan ⏱ 37m/30m · +7m over");
-		expect(overtimeRendered.content).toContain(theme.fg("error", "⏱ 37m/30m · +7m over"));
+		const overtimeRendered = renderBudgetMode(overtime, true);
+		expect(overtimeRendered.content).toContain("Plan ⏱ 37m/30m · +7m over");
+		expect(overtimeRendered.style).toBe("error");
 	});
 
 	it("renders time-budget status only at minute boundaries", () => {
 		const renderBudget = (activeMs: number, remainingMs: number, overtimeMs = 0): string =>
-			Bun.stripANSI(
-				renderSegment(
-					"mode",
-					createStatusContext({
-						active: true,
-						running: true,
-						budgetMs: 10 * 60_000,
-						activeMs,
-						remainingMs,
-						overtimeMs,
-						overtimeLogged: overtimeMs > 0,
-					}),
-				).content,
-			);
+			renderBudgetMode({
+				active: true,
+				running: true,
+				budgetMs: 10 * 60_000,
+				activeMs,
+				remainingMs,
+				overtimeMs,
+				overtimeLogged: overtimeMs > 0,
+			}).content ?? "";
 
 		expect(renderBudget(15_000, 585_000)).toBe("⏱ 0m/10m · 10m left");
 		expect(renderBudget(45_000, 555_000)).toBe("⏱ 0m/10m · 10m left");

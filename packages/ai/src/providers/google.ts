@@ -2,8 +2,12 @@ import * as AIError from "../error";
 import { getEnvApiKey } from "../env-api-key";
 import type { Context, Model, StreamFunction } from "../types";
 import type { AssistantMessageEventStream } from "../utils/event-stream";
-import { modelSupportsInteractions, resolveInteractionDispatch, streamGoogleInteractions } from "./google-interactions";
 import { applyInferenceHeaders } from "./inference-headers";
+import {
+	modelSupportsStoredInteractions,
+	resolveStoredInteractionDispatch,
+	streamGoogleStoredInteractions,
+} from "./google-stored-interactions";
 import {
 	buildGoogleGenerateContentParams,
 	type GoogleGenAIRequestPlan,
@@ -31,6 +35,7 @@ export const streamGoogle: StreamFunction<"google-generative-ai"> = (
 	const runGenerateContent = (): AssistantMessageEventStream =>
 		streamGoogleGenAI({
 			model,
+			context,
 			options,
 			api: "google-generative-ai",
 			prepare: (): GoogleGenAIRequestPlan => {
@@ -49,6 +54,7 @@ export const streamGoogle: StreamFunction<"google-generative-ai"> = (
 					providerType: model.providerType,
 					protocol: "google",
 					sessionId: options?.sessionId ?? options?.promptCacheKey,
+					parentSessionId: options?.parentSessionId,
 				});
 				return { params, url, headers, fetch: options?.fetch };
 			},
@@ -63,15 +69,15 @@ export const streamGoogle: StreamFunction<"google-generative-ai"> = (
 			officialEndpoint = false;
 		}
 	}
-	const { useInteractions, auto, anchor, state } = resolveInteractionDispatch({
+	const { useInteractions, auto, anchor, state } = resolveStoredInteractionDispatch({
 		context,
 		options,
 		provider: model.provider,
-		autoEligible: officialEndpoint && modelSupportsInteractions(model),
+		autoEligible: officialEndpoint && modelSupportsStoredInteractions(model),
 	});
 	if (!useInteractions) return runGenerateContent();
 
-	return streamGoogleInteractions({
+	return streamGoogleStoredInteractions({
 		model,
 		context,
 		options,
@@ -89,6 +95,7 @@ export const streamGoogle: StreamFunction<"google-generative-ai"> = (
 				providerType: model.providerType,
 				protocol: "google",
 				sessionId: options?.sessionId ?? options?.promptCacheKey,
+				parentSessionId: options?.parentSessionId,
 			});
 			return {
 				url: `${trimmedBase || DEFAULT_GENERATIVE_LANGUAGE_BASE}/interactions`,

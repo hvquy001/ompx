@@ -1,6 +1,6 @@
 import { logger } from "@oh-my-pi/pi-utils";
 import * as snapcompact from "@oh-my-pi/snapcompact";
-import { blobExtensionForImageMimeType } from "@oh-my-pi/pi-tui/prompt/image-format";
+import { blobExtensionForImageMimeType } from "../utils/image-format";
 import { type BlobStore, isBlobRef, isImageDataUrl, parseBlobRef } from "./blob-store";
 import type { SessionEntry } from "./session-entries";
 

@@ -1,9 +1,36 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { initTheme, theme } from "@oh-my-pi/pi-tui/theme";
-import { renderCodeCell } from "@oh-my-pi/pi-tui/render/code-cell";
+import type { PaintContext } from "@oh-my-pi/pi-tui/term/paint";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { type SyntaxHighlightingMode, setSyntaxHighlightingMode } from "@oh-my-pi/pi-tui/text/highlight";
+import { type CodeCell, codeCellRows } from "../src/ui/styles/tools/code-cell";
 
+const theme = loadThemeSync("dark");
 const originalDisableSyntaxHighlight = Bun.env.OMP_DISABLE_SYNTAX_HIGHLIGHT;
+
+/** The SGR opening of a theme color: what a token drawn in `key` starts with. */
+const open = (key: string): string => theme.fg(key, "\0").split("\0")[0]!;
+
+/** A still (non-animated) paint context at `width`: all `codeCellRows` reads of it. */
+function context(width: number): PaintContext {
+	return {
+		width,
+		height: undefined,
+		theme,
+		spinnerInterval: 0,
+		reduceMotion: true,
+		now: () => 0,
+	} as unknown as PaintContext;
+}
+
+function render(cell: Pick<CodeCell, "status">, mode: SyntaxHighlightingMode = "native"): string {
+	setSyntaxHighlightingMode(mode);
+	return codeCellRows(
+		context(100),
+		{ code: "const answer = 42;", language: "typescript", expanded: false, ...cell },
+		100,
+	).join("\n");
+}
 
 function restoreDisableSyntaxHighlightEnv(): void {
 	if (originalDisableSyntaxHighlight === undefined) {
@@ -13,108 +40,54 @@ function restoreDisableSyntaxHighlightEnv(): void {
 	}
 }
 
-async function initRenderTest(overrides: Record<string, unknown> = {}): Promise<void> {
-	restoreDisableSyntaxHighlightEnv();
-	resetSettingsForTest();
-	await Settings.init({ inMemory: true, overrides });
-	await initTheme(false, undefined, undefined, "dark", "light");
-}
-
-describe("renderCodeCell", () => {
+describe("codeCellRows", () => {
 	afterEach(() => {
 		restoreDisableSyntaxHighlightEnv();
-		resetSettingsForTest();
+		setSyntaxHighlightingMode("native");
 	});
 
-	it("skips native syntax highlighting while a code preview is still running", async () => {
-		await initRenderTest();
+	it("skips native syntax highlighting while a code preview is still running", () => {
+		const rendered = render({ status: "running" });
 
-		const rendered = renderCodeCell(
-			{
-				code: "const answer = 42;",
-				language: "typescript",
-				status: "running",
-				width: 100,
-			},
-			theme,
-		).join("\n");
-
-		expect(rendered).not.toContain(theme.getFgAnsi("syntaxKeyword"));
-		expect(Bun.stripANSI(rendered)).toContain("const answer = 42;");
+		expect(rendered).not.toContain(open("syntaxKeyword"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
 	});
 
-	it("keeps native syntax highlighting for completed code previews", async () => {
-		await initRenderTest();
+	it("skips native syntax highlighting while a code preview is still pending", () => {
+		const rendered = render({ status: "pending" });
 
-		const rendered = renderCodeCell(
-			{
-				code: "const answer = 42;",
-				language: "typescript",
-				status: "complete",
-				width: 100,
-			},
-			theme,
-		).join("\n");
-
-		expect(rendered).toContain(theme.getFgAnsi("syntaxKeyword"));
-		expect(Bun.stripANSI(rendered)).toContain("const answer = 42;");
+		expect(rendered).not.toContain(open("syntaxKeyword"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
 	});
 
-	it("disables syntax highlighting for completed code previews in off mode", async () => {
-		const overrides = Object.fromEntries([["display.syntaxHighlighting", "off"]]) as Partial<Record<string, unknown>>;
-		await initRenderTest(overrides);
+	it("keeps native syntax highlighting for completed code previews", () => {
+		const rendered = render({ status: "complete" });
 
-		const rendered = renderCodeCell(
-			{
-				code: "const answer = 42;",
-				language: "typescript",
-				status: "complete",
-				width: 100,
-			},
-			theme,
-		).join("\n");
-
-		expect(rendered).not.toContain(theme.getFgAnsi("syntaxKeyword"));
-		expect(Bun.stripANSI(rendered)).toContain("const answer = 42;");
+		expect(rendered).toContain(open("syntaxKeyword"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
 	});
 
-	it("uses lightweight syntax highlighting for completed code previews in basic mode", async () => {
-		const overrides = Object.fromEntries([["display.syntaxHighlighting", "basic"]]) as Partial<
-			Record<string, unknown>
-		>;
-		await initRenderTest(overrides);
+	it("disables syntax highlighting for completed code previews in off mode", () => {
+		const rendered = render({ status: "complete" }, "off");
 
-		const rendered = renderCodeCell(
-			{
-				code: "const answer = 42;",
-				language: "typescript",
-				status: "complete",
-				width: 100,
-			},
-			theme,
-		).join("\n");
-
-		expect(rendered).toContain(theme.getFgAnsi("syntaxKeyword"));
-		expect(rendered).toContain(theme.getFgAnsi("syntaxNumber"));
-		expect(rendered).not.toContain(theme.getFgAnsi("syntaxPunctuation"));
-		expect(Bun.stripANSI(rendered)).toContain("const answer = 42;");
+		expect(rendered).not.toContain(open("syntaxKeyword"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
 	});
 
-	it("disables native syntax highlighting for completed code previews from the env kill switch", async () => {
-		await initRenderTest();
+	it("uses lightweight syntax highlighting for completed code previews in basic mode", () => {
+		const rendered = render({ status: "complete" }, "basic");
+
+		expect(rendered).toContain(open("syntaxKeyword"));
+		expect(rendered).toContain(open("syntaxNumber"));
+		expect(rendered).not.toContain(open("syntaxPunctuation"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
+	});
+
+	it("disables native syntax highlighting for completed code previews from the env kill switch", () => {
 		Bun.env.OMP_DISABLE_SYNTAX_HIGHLIGHT = "1";
+		const rendered = render({ status: "complete" });
 
-		const rendered = renderCodeCell(
-			{
-				code: "const answer = 42;",
-				language: "typescript",
-				status: "complete",
-				width: 100,
-			},
-			theme,
-		).join("\n");
-
-		expect(rendered).not.toContain(theme.getFgAnsi("syntaxKeyword"));
-		expect(Bun.stripANSI(rendered)).toContain("const answer = 42;");
+		expect(rendered).not.toContain(open("syntaxKeyword"));
+		expect(stripEscapes(rendered)).toContain("const answer = 42;");
 	});
 });

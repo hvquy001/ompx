@@ -1,90 +1,26 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AgentTranscriptViewer } from "@oh-my-pi/pi-tui/overlays/agent-transcript-viewer";
-import type { SessionSelectorComponent } from "@oh-my-pi/pi-tui/overlays/session-selector";
 import { agentTranscriptSource } from "@oh-my-pi/pi-coding-agent/modes/agent-hub-runtime";
-import { WorkflowHubOverlayComponent } from "@oh-my-pi/pi-coding-agent/modes/components/workflow-hub";
 import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
 import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { SessionObserverRegistry } from "@oh-my-pi/pi-coding-agent/task/session-observer-registry";
 import { WorkflowRunRegistry } from "@oh-my-pi/pi-coding-agent/workflow/run-registry";
-import { Text, type TUI } from "@oh-my-pi/pi-tui";
-import { HistorySearchComponent } from "@oh-my-pi/pi-tui/overlays/history-search";
-import { HookEditorComponent } from "@oh-my-pi/pi-tui/overlays/hook-editor";
-import type { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
+import { createRoot, type UiNode } from "@oh-my-pi/pi-tui";
+import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
+import * as historySearchModule from "../../../src/ui/overlays/pickers/history-search";
+import * as sessionSelectorModule from "../../../src/ui/overlays/pickers/session-selector";
+import { AgentTranscriptViewerModel } from "../../../src/ui/overlays/panels/agent-transcript-viewer-model";
+import { Shell } from "../../../src/ui/shell/shell";
+import { initTheme } from "../../../src/ui/theme/service";
+import { nativeShell } from "../../helpers/native-shell";
 
-beforeAll(async () => {
-	await Settings.init({ inMemory: true });
-	await initTheme();
-});
-
-afterEach(() => {
-	vi.restoreAllMocks();
-});
-
-interface EditorSlot {
-	children: unknown[];
-	clear: () => void;
-	addChild: (child: unknown) => void;
-}
-
-function createEditorSlot(...initial: unknown[]): EditorSlot {
-	return {
-		children: [...initial],
-		clear() {
-			this.children = [];
-		},
-		addChild(child: unknown) {
-			this.children.push(child);
-		},
-	};
-}
-
-function createCtx(slot: EditorSlot, editor: unknown, focused: unknown = editor, extra: object = {}) {
-	const setFocus = vi.fn();
-	const ctx = {
-		editor,
-		editorContainer: slot,
-		ui: {
-			getFocused: vi.fn(() => focused),
-			setFocus,
-			requestRender: vi.fn(),
-		},
-		...extra,
-	} as unknown as InteractiveModeContext;
-	return { ctx, setFocus };
-}
-function createWorkflowCtx(
-	slot: EditorSlot,
-	editor: unknown,
-	onTranscriptOpen: (viewer: AgentTranscriptViewer) => void,
-): InteractiveModeContext {
-	const ctx = {
-		editor,
-		editorContainer: slot,
-		ui: {
-			setFocus: vi.fn(),
-			requestRender: vi.fn(),
-			showOverlay(component: unknown) {
-				if (!(component instanceof AgentTranscriptViewer)) {
-					throw new Error("Workflow transcript did not open an AgentTranscriptViewer");
-				}
-				onTranscriptOpen(component);
-				return { hide: vi.fn() };
-			},
-		},
-		keybindings: { getKeys: vi.fn(() => []) },
-		session: { getToolByName: () => undefined },
-		sessionManager: { getCwd: () => "/tmp" },
-		effectiveHideThinkingBlock: false,
-		proseOnlyThinking: false,
-	} as unknown as InteractiveModeContext;
-	return ctx;
-}
+beforeAll(() => initTheme());
 
 beforeEach(() => {
 	AgentRegistry.resetGlobalForTests();
@@ -92,345 +28,93 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
+	vi.useRealTimers();
 	AgentRegistry.resetGlobalForTests();
 	AgentLifecycleManager.resetGlobalForTests();
 });
+
+/** An overlay or editor-area handle whose view was built (in a root of its own) and can be closed. */
+function fakeHandle(factory: () => unknown): { node: object; closed: boolean; close: Mock<() => void> } {
+	createRoot(factory);
+	return { node: {}, closed: false, close: vi.fn() };
+}
+
+/** The Workflow Hub opened by a real controller on a native shell, over a composer field. */
+async function openWorkflowHub(workflows: WorkflowRunRegistry) {
+	const shell = new Shell();
+	const field = jsx("editor", { key: "input", text: "", cursor: 0 }) as UiNode;
+	shell.dock.slot("composer").set(() => field);
+	const ui = await nativeShell(shell);
+	shell.setHome(field);
+	const ctx = {
+		keybindings: { keysFor: () => [] },
+		shell,
+		settings: Settings.isolated(),
+		session: {},
+		sessionManager: { getCwd: () => "/tmp", getSessionId: () => "test-session", getSessionFile: () => null },
+	} as unknown as InteractiveModeContext;
+	const controller = new SelectorController(ctx);
+	const observers = new SessionObserverRegistry();
+	const showHub = () => controller.showWorkflowHub(workflows, observers);
+	showHub();
+	/** Whether the transcript viewer's page is up and its message draft holds the keys (the agent takes messages). */
+	const viewerSendable = (): boolean => {
+		const page = ui.surface("screen");
+		if (!page) throw new Error("The workflow transcript viewer is not open");
+		return page.focus !== null && ui.get(page.focus).k === "editor";
+	};
+	return { ui, showHub, viewerSendable, [Symbol.asyncDispose]: () => ui[Symbol.asyncDispose]() };
+}
 describe("SelectorController.focusActiveEditorArea", () => {
-	// Regression for issue #3349: closing a fullscreen overlay (settings,
-	// extensions dashboard, agents dashboard) while a hook selector / approval
-	// prompt occupies the editor slot must restore focus to that prompt — not
-	// to the editor that the prompt replaced. Pre-fix, the close handlers
-	// hardcoded `setFocus(this.ctx.editor)`, leaving keystrokes routed to a
-	// no-longer-mounted editor while the visible prompt sat unreachable.
-
-	it("focuses the editor when the slot has only the editor in it", () => {
-		const editor = { id: "editor" };
-		const slot = createEditorSlot(editor);
-		const { ctx, setFocus } = createCtx(slot, editor);
+	// #3349: closing a fullscreen overlay over a hook prompt gives the keys to that prompt, not the composer.
+	it("hands focus back to the shell's home, the editor area's owner", () => {
+		const focus = vi.fn();
+		const ctx = { shell: { focus } } as unknown as InteractiveModeContext;
 
 		new SelectorController(ctx).focusActiveEditorArea();
-
-		expect(setFocus).toHaveBeenCalledTimes(1);
-		expect(setFocus).toHaveBeenCalledWith(editor);
-	});
-
-	it("focuses the active hook-selector-style prompt when the slot holds it instead of the editor", () => {
-		const editor = { id: "editor" };
-		const approvalPrompt = { id: "approval-prompt" };
-		// Mirrors `ExtensionUiController.showHookSelector`: the hook surface
-		// clears the slot and replaces the editor with its prompt component.
-		const slot = createEditorSlot(approvalPrompt);
-		const { ctx, setFocus } = createCtx(slot, editor);
-
-		new SelectorController(ctx).focusActiveEditorArea();
-
-		expect(setFocus).toHaveBeenCalledTimes(1);
-		expect(setFocus).toHaveBeenCalledWith(approvalPrompt);
-		expect(setFocus).not.toHaveBeenCalledWith(editor);
-	});
-
-	it("falls back to the editor when the slot is empty (defensive)", () => {
-		const editor = { id: "editor" };
-		const slot = createEditorSlot();
-		const { ctx, setFocus } = createCtx(slot, editor);
-
-		new SelectorController(ctx).focusActiveEditorArea();
-
-		expect(setFocus).toHaveBeenCalledTimes(1);
-		expect(setFocus).toHaveBeenCalledWith(editor);
-	});
-});
-
-describe("SelectorController workflow transcript opening", () => {
-	it("keeps a provisional workflow-agent transcript read-only until its live session exists", () => {
-		// The viewer re-syncs its editor on its transcript poll interval, so the
-		// live registration below lands on the next tick, not on the next render.
-		vi.useFakeTimers();
-		const editor = { id: "editor" };
-		const slot = createEditorSlot(editor);
-		let transcript: AgentTranscriptViewer | undefined;
-		const ctx = createWorkflowCtx(slot, editor, viewer => {
-			transcript = viewer;
-		});
-		const workflows = new WorkflowRunRegistry();
-		workflows.ingest({
-			kind: "agent",
-			runId: "workflow-provisional",
-			index: 0,
-			label: "Provisioned worker",
-			state: "start",
-			agentId: "workflow-agent-provisional",
-			sessionFile: "/tmp/workflow-agent-provisional.jsonl",
-		});
-
-		new SelectorController(ctx).showWorkflowHub(workflows, {
-			getSessions: () => [],
-			getSession: () => undefined,
-		} as never);
-		const hub = slot.children[0];
-		if (!(hub instanceof WorkflowHubOverlayComponent)) {
-			throw new Error("Workflow Hub was not mounted in the editor slot");
-		}
-
-		try {
-			hub.handleInput("\r");
-			if (!transcript) throw new Error("Workflow Hub did not open a transcript viewer");
-
-			const rendered = transcript
-				.render(100)
-				.map(line => Bun.stripANSI(line))
-				.join("\n");
-
-			expect(rendered).toContain("Agent Hub");
-			expect(rendered).not.toMatch(/⏎:send/);
-
-			transcript.handleInput("\u001B");
-			hub.handleInput("\r");
-			if (!transcript) throw new Error("Workflow Hub did not reopen a transcript viewer");
-			const reopenedRendered = transcript
-				.render(100)
-				.map(line => Bun.stripANSI(line))
-				.join("\n");
-			expect(reopenedRendered).not.toMatch(/⏎:send/);
-
-			AgentRegistry.global().register({
-				id: "workflow-agent-provisional",
-				displayName: "Provisioned worker",
-				kind: "sub",
-				session: {} as never,
-				sessionFile: "/tmp/workflow-agent-provisional.jsonl",
-				status: "running",
-			});
-
-			vi.advanceTimersByTime(300);
-			const liveRendered = transcript
-				.render(100)
-				.map(line => Bun.stripANSI(line))
-				.join("\n");
-			expect(liveRendered).toMatch(/⏎:send/);
-		} finally {
-			hub.handleInput("\u001B");
-			vi.useRealTimers();
-		}
-	});
-	it("keeps a transient workflow transcript read-only after reopening the workflow hub", () => {
-		const workflowAgentId = "workflow-agent-provisional-reopen";
-		const editor = { id: "editor" };
-		const slot = createEditorSlot(editor);
-		let transcript: AgentTranscriptViewer | undefined;
-		const ctx = createWorkflowCtx(slot, editor, viewer => {
-			transcript = viewer;
-		});
-		const workflows = new WorkflowRunRegistry();
-		workflows.ingest({
-			kind: "agent",
-			runId: "workflow-provisional-reopen",
-			index: 0,
-			label: "Provisioned worker",
-			state: "start",
-			agentId: workflowAgentId,
-			sessionFile: "/tmp/workflow-agent-provisional-reopen.jsonl",
-		});
-		const controller = new SelectorController(ctx);
-
-		controller.showWorkflowHub(workflows, { getSessions: () => [], getSession: () => undefined } as never);
-		const firstHub = slot.children[0];
-		if (!(firstHub instanceof WorkflowHubOverlayComponent)) {
-			throw new Error("Workflow Hub was not mounted in the editor slot");
-		}
-
-		try {
-			firstHub.handleInput("\r");
-			if (!transcript) throw new Error("Workflow Hub did not open a transcript viewer");
-
-			firstHub.handleInput("\u001B");
-
-			controller.showWorkflowHub(workflows, { getSessions: () => [], getSession: () => undefined } as never);
-			const reopenedHub = slot.children[0];
-			if (!(reopenedHub instanceof WorkflowHubOverlayComponent)) {
-				throw new Error("Workflow Hub was not remounted in the editor slot");
-			}
-
-			reopenedHub.handleInput("\r");
-			if (!transcript) throw new Error("Reopened Workflow Hub did not open a transcript viewer");
-
-			const rendered = transcript
-				.render(100)
-				.map(line => Bun.stripANSI(line))
-				.join("\n");
-			expect(rendered).not.toContain("Enter:send");
-		} finally {
-			const activeHub = slot.children[0];
-			if (activeHub instanceof WorkflowHubOverlayComponent) activeHub.handleInput("\u001B");
-		}
-	});
-
-	it("submits through a cold-revivable parked workflow transcript", async () => {
-		const workflowAgentId = "workflow-agent-cold-revive";
-		const editor = { id: "editor" };
-		const slot = createEditorSlot(editor);
-		let transcript: AgentTranscriptViewer | undefined;
-		const ctx = createWorkflowCtx(slot, editor, viewer => {
-			transcript = viewer;
-		});
-		const prompted = Promise.withResolvers<void>();
-		const prompt = vi.fn(async () => {
-			prompted.resolve();
-		});
-		const registry = AgentRegistry.global();
-		registry.register({
-			id: workflowAgentId,
-			displayName: "Cold-revivable worker",
-			kind: "sub",
-			session: null,
-			sessionFile: "/tmp/workflow-agent-cold-revive.jsonl",
-			status: "parked",
-		});
-		const lifecycle = AgentLifecycleManager.global();
-		lifecycle.setPersistedSubagentReviverFactory(
-			async () => async () => ({ prompt }) as never,
-			() => 0,
-		);
-		const ensureLive = vi.spyOn(lifecycle, "ensureLive");
-		const workflows = new WorkflowRunRegistry();
-		workflows.ingest({
-			kind: "agent",
-			runId: "workflow-cold-revive",
-			index: 0,
-			label: "Cold-revivable worker",
-			state: "done",
-			agentId: workflowAgentId,
-			sessionFile: "/tmp/workflow-agent-cold-revive.jsonl",
-		});
-
-		new SelectorController(ctx).showWorkflowHub(workflows, {
-			getSessions: () => [],
-			getSession: () => undefined,
-		} as never);
-		const hub = slot.children[0];
-		if (!(hub instanceof WorkflowHubOverlayComponent)) {
-			throw new Error("Workflow Hub was not mounted in the editor slot");
-		}
-
-		try {
-			hub.handleInput("\r");
-			if (!transcript) throw new Error("Workflow Hub did not open a transcript viewer");
-
-			expect(
-				transcript
-					.render(100)
-					.map(line => Bun.stripANSI(line))
-					.join("\n"),
-			).toMatch(/⏎:send/);
-
-			transcript.handleInput("continue the workflow");
-			transcript.handleInput("\r");
-			await prompted.promise;
-
-			expect(ensureLive).toHaveBeenCalledTimes(1);
-			expect(ensureLive).toHaveBeenCalledWith(workflowAgentId);
-			expect(prompt).toHaveBeenCalledWith("continue the workflow", { streamingBehavior: "steer" });
-		} finally {
-			transcript?.dispose();
-			hub.handleInput("\u001B");
-		}
-	});
-});
-
-describe("AgentTranscriptViewer workflow transcript submission", () => {
-	it("revives a sendable parked workflow agent before prompting the submitted text", async () => {
-		const workflowAgentId = "workflow-agent-submit";
-		const prompt = vi.fn(async () => {});
-		const session = { prompt } as never;
-		const ensureLive = vi.fn(async () => session);
-		const registry = new AgentRegistry();
-		registry.register({
-			id: workflowAgentId,
-			displayName: "Workflow agent",
-			kind: "sub",
-			session: null,
-			sessionFile: "/tmp/workflow-agent-submit.jsonl",
-			status: "parked",
-		});
-		const viewer = new AgentTranscriptViewer({
-			agentId: workflowAgentId,
-			transcript: agentTranscriptSource,
-			registry,
-			lifecycle: () => ({ ensureLive }) as never,
-			ui: { requestRender: vi.fn() } as never,
-			cwd: "/tmp",
-			expandKeys: [],
-			hubKeys: [],
-			requestRender: vi.fn(),
-			onClose: vi.fn(),
-			onHubClose: vi.fn(),
-		});
-
-		try {
-			expect(
-				viewer
-					.render(100)
-					.map(line => Bun.stripANSI(line))
-					.join("\n"),
-			).toMatch(/⏎:send/);
-
-			viewer.handleInput("continue the workflow");
-			viewer.handleInput("\r");
-			for (let i = 0; i < 5; i++) await Promise.resolve();
-
-			expect(ensureLive).toHaveBeenCalledTimes(1);
-			expect(ensureLive).toHaveBeenCalledWith(workflowAgentId);
-			expect(prompt).toHaveBeenCalledWith("continue the workflow", { streamingBehavior: "steer" });
-		} finally {
-			viewer.dispose();
-		}
-	});
-});
-
-describe("SelectorController.showSelector", () => {
-	it("restores an ask dialog and its draft editor after history search closes", () => {
-		const editor = new Text("editor", 0, 0);
-		const askDialog = new Text("ask", 0, 0);
-		const historySearch = new Text("history", 0, 0);
-		const slot = createEditorSlot(askDialog, editor);
-		const { ctx, setFocus } = createCtx(slot, editor, askDialog);
-		let finish: (() => void) | undefined;
-
-		new SelectorController(ctx).showSelector(done => {
-			finish = done;
-			return { component: historySearch, focus: historySearch };
-		});
-
-		expect(slot.children).toEqual([historySearch]);
-		expect(setFocus).toHaveBeenLastCalledWith(historySearch);
-		if (!finish) throw new Error("selector did not provide its completion callback");
-		finish();
-		expect(slot.children).toEqual([askDialog, editor]);
-		expect(setFocus).toHaveBeenLastCalledWith(askDialog);
+		expect(focus.mock.calls).toEqual([[null]]);
 	});
 });
 
 describe("SelectorController.showHistorySearch", () => {
-	it("delivers the picked entry to the focused ask prompt, not the hidden composer", () => {
-		const storage = {
-			getRecent: () => [{ id: 1, prompt: "deploy the release", created_at: 0, useCount: 1 }],
-			search: () => [],
-		} as unknown as HistoryStorage;
-		const editor = { setText: vi.fn() };
-		const onSubmit = vi.fn();
-		const tui = { terminal: { columns: 120 } } as unknown as TUI;
-		const prompt = new HookEditorComponent(tui, "Other", undefined, onSubmit, vi.fn(), { promptStyle: true });
-		const slot = createEditorSlot(prompt);
-		const { ctx } = createCtx(slot, editor, prompt, { historyStorage: storage });
+	const storage = {
+		getRecent: () => [{ id: 1, prompt: "deploy the release", created_at: 0, useCount: 1 }],
+		search: () => [],
+	} as unknown as HistoryStorage;
 
+	function setup(focusedPrompt: boolean) {
+		let picker: historySearchModule.HistorySearchProps | undefined;
+		vi.spyOn(historySearchModule, "HistorySearch").mockImplementation(props => {
+			picker = props;
+			return [];
+		});
+		const promptNode = {};
+		const prompt = { node: promptNode, attachImage: vi.fn(), setText: vi.fn() };
+		const composer = { setText: vi.fn() };
+		let dialog: { close: Mock<() => void> } | undefined;
+		const ctx = {
+			historyStorage: storage,
+			editorAreaDialogOpen: () => false,
+			composer,
+			promptPasteTarget: prompt,
+			shell: { focused: () => (focusedPrompt ? promptNode : null) },
+			showEditorAreaDialog: vi.fn((factory: () => unknown) => (dialog = fakeHandle(factory))),
+		} as unknown as InteractiveModeContext;
 		new SelectorController(ctx).showHistorySearch();
-		const [history] = slot.children;
-		if (!(history instanceof HistorySearchComponent)) throw new Error("history search was not mounted");
-		history.handleInput("\n");
+		if (!picker || !dialog) throw new Error("history search was not mounted in the editor area");
+		return { picker, dialog, prompt, composer };
+	}
 
-		expect(editor.setText).not.toHaveBeenCalled();
-		prompt.handleNativeEvent({ type: "action", key: "actions/submit", act: "submit", mods: [] });
-		expect(onSubmit).toHaveBeenCalledWith("deploy the release");
+	it.each([
+		["the focused prompt, not the hidden composer", true],
+		["the composer when no prompt holds its place", false],
+	])("delivers the picked entry to %s", (_name, focusedPrompt) => {
+		const { picker, dialog, prompt, composer } = setup(focusedPrompt);
+		picker.onSelect("deploy the release");
+		expect(dialog.close).toHaveBeenCalledTimes(1);
+		expect((focusedPrompt ? prompt : composer).setText).toHaveBeenCalledWith("deploy the release");
+		expect((focusedPrompt ? composer : prompt).setText).not.toHaveBeenCalled();
 	});
 });
 
@@ -453,31 +137,26 @@ describe("SelectorController session replacement overlay", () => {
 			sessions: listed,
 			complete: Promise.resolve(listed),
 		});
-
-		const overlayHidden = Promise.withResolvers<void>();
-		const hide = vi.fn(() => overlayHidden.resolve());
-		let selector: SessionSelectorComponent | undefined;
-		const editor = { id: "editor" };
-		const editorContainer = createEditorSlot(editor);
+		let picker: sessionSelectorModule.SessionSelectorProps | undefined;
+		vi.spyOn(sessionSelectorModule, "SessionSelector").mockImplementation(props => {
+			picker = props;
+			return [];
+		});
+		const overlayClosed = Promise.withResolvers<void>();
+		const close = vi.fn(() => overlayClosed.resolve());
 		const ctx = {
-			editor,
-			editorContainer,
 			settings: Settings.isolated(),
 			sessionManager: {
 				getCwd: () => "/tmp",
 				getSessionDir: () => "/tmp",
-				// Live-session path: keeps the picker's current-marker/focus code live
-				// during the overlay assertions (single-row list stays deterministic).
 				getSessionFile: () => session.path,
 			},
-			ui: {
-				showOverlay: vi.fn(component => {
-					selector = component as SessionSelectorComponent;
-					return { hide, setHidden: vi.fn(), isHidden: () => false };
-				}),
-				setFocus: vi.fn(),
-				requestRender: vi.fn(),
-				terminal: { rows: 24 },
+			shell: {
+				focus: vi.fn(),
+				size: () => ({ columns: 80, rows: 24 }),
+				overlays: {
+					show: vi.fn((factory: () => unknown) => ({ ...fakeHandle(factory), close })),
+				},
 			},
 		} as unknown as InteractiveModeContext;
 		const controller = new SelectorController(ctx);
@@ -488,22 +167,190 @@ describe("SelectorController session replacement overlay", () => {
 			return resumed.promise;
 		});
 		await controller.showSessionSelector();
-		expect(selector).toBeDefined();
-		selector!.handleInput("\n");
+		if (!picker) throw new Error("Expected the session picker");
+		picker.onSelect(session);
 		await resumeStarted.promise;
 
 		expect(handleResume).toHaveBeenCalledWith(session.path, { followContinuation: true });
-		expect(hide).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
 
-		// The selector remains mounted until resume finishes, but it must not accept
-		// a second selection or cancel the overlay during that interval.
-		selector!.handleInput("\n");
-		selector!.handleInput("\x1b");
+		// Mounted until resume finishes, but locked against a second selection.
+		expect(picker.locked?.()).toBe(true);
+		picker.onSelect(session);
 		expect(handleResume).toHaveBeenCalledTimes(1);
-		expect(hide).not.toHaveBeenCalled();
+		expect(close).not.toHaveBeenCalled();
 
 		resumed.resolve(true);
-		await overlayHidden.promise;
-		expect(hide).toHaveBeenCalledTimes(1);
+		await overlayClosed.promise;
+		expect(close).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("SelectorController.showHistorySearch over a dialog", () => {
+	it("leaves an open ask dialog in the composer's place instead of replacing it", () => {
+		const showEditorAreaDialog = vi.fn();
+		const ctx = {
+			historyStorage: { getRecent: () => [], search: () => [] } as unknown as HistoryStorage,
+			editorAreaDialogOpen: () => true,
+			showEditorAreaDialog,
+		} as unknown as InteractiveModeContext;
+
+		new SelectorController(ctx).showHistorySearch();
+		expect(showEditorAreaDialog).not.toHaveBeenCalled();
+	});
+});
+
+describe("SelectorController workflow transcript opening", () => {
+	it("keeps a provisional workflow-agent transcript read-only until its live session exists", async () => {
+		const workflows = new WorkflowRunRegistry();
+		workflows.ingest({
+			kind: "agent",
+			runId: "workflow-provisional",
+			index: 0,
+			label: "Provisioned worker",
+			state: "start",
+			agentId: "workflow-agent-provisional",
+			sessionFile: "/tmp/workflow-agent-provisional.jsonl",
+		});
+		await using hub = await openWorkflowHub(workflows);
+		// The viewer re-syncs on its poll interval, so the live registration below lands on the next tick.
+		// Faked only once the shell is up: the viewer's interval is created when it opens.
+		vi.useFakeTimers();
+		try {
+			hub.ui.type("\r");
+			expect(hub.viewerSendable()).toBe(false);
+
+			hub.ui.type("\x1b");
+			hub.ui.type("\r");
+			expect(hub.viewerSendable()).toBe(false);
+
+			AgentRegistry.global().register({
+				id: "workflow-agent-provisional",
+				displayName: "Provisioned worker",
+				kind: "sub",
+				// The viewer only asks whether the ref holds a live session; none of its API is called here.
+				session: { subscribe: () => () => {} } as unknown as AgentSession,
+				sessionFile: "/tmp/workflow-agent-provisional.jsonl",
+				status: "running",
+			});
+			vi.advanceTimersByTime(300);
+			expect(hub.viewerSendable()).toBe(true);
+		} finally {
+			// Shell teardown awaits real timers.
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps a transient workflow transcript read-only after reopening the workflow hub", async () => {
+		const workflows = new WorkflowRunRegistry();
+		workflows.ingest({
+			kind: "agent",
+			runId: "workflow-provisional-reopen",
+			index: 0,
+			label: "Provisioned worker",
+			state: "start",
+			agentId: "workflow-agent-provisional-reopen",
+			sessionFile: "/tmp/workflow-agent-provisional-reopen.jsonl",
+		});
+		await using hub = await openWorkflowHub(workflows);
+
+		hub.ui.type("\r");
+		expect(hub.viewerSendable()).toBe(false);
+
+		// Escape closes the viewer, then the hub.
+		hub.ui.type("\x1b");
+		hub.ui.type("\x1b");
+		expect(hub.ui.surface("screen")).toBeUndefined();
+
+		hub.showHub();
+		hub.ui.type("\r");
+		expect(hub.viewerSendable()).toBe(false);
+	});
+
+	it("submits through a cold-revivable parked workflow transcript", async () => {
+		const workflowAgentId = "workflow-agent-cold-revive";
+		const prompted = Promise.withResolvers<void>();
+		const prompt = vi.fn(async () => {
+			prompted.resolve();
+		});
+		AgentRegistry.global().register({
+			id: workflowAgentId,
+			displayName: "Cold-revivable worker",
+			kind: "sub",
+			session: null,
+			sessionFile: "/tmp/workflow-agent-cold-revive.jsonl",
+			status: "parked",
+		});
+		const lifecycle = AgentLifecycleManager.global();
+		lifecycle.setPersistedSubagentReviverFactory(
+			async () => async () => ({ prompt }) as unknown as AgentSession,
+			() => 0,
+		);
+		const ensureLive = vi.spyOn(lifecycle, "ensureLive");
+		const workflows = new WorkflowRunRegistry();
+		workflows.ingest({
+			kind: "agent",
+			runId: "workflow-cold-revive",
+			index: 0,
+			label: "Cold-revivable worker",
+			state: "done",
+			agentId: workflowAgentId,
+			sessionFile: "/tmp/workflow-agent-cold-revive.jsonl",
+		});
+		await using hub = await openWorkflowHub(workflows);
+
+		hub.ui.type("\r");
+		expect(hub.viewerSendable()).toBe(true);
+
+		hub.ui.type("continue the workflow");
+		hub.ui.type("\r");
+		await prompted.promise;
+
+		expect(ensureLive).toHaveBeenCalledTimes(1);
+		expect(ensureLive).toHaveBeenCalledWith(workflowAgentId);
+		expect(prompt).toHaveBeenCalledWith("continue the workflow", { streamingBehavior: "steer" });
+	});
+});
+
+describe("AgentTranscriptViewerModel workflow transcript submission", () => {
+	it("revives a sendable parked workflow agent before prompting the submitted text", async () => {
+		const workflowAgentId = "workflow-agent-submit";
+		const prompt = vi.fn(async () => {});
+		const ensureLive = vi.fn(async () => ({ prompt }) as unknown as AgentSession);
+		const registry = new AgentRegistry();
+		registry.register({
+			id: workflowAgentId,
+			displayName: "Workflow agent",
+			kind: "sub",
+			session: null,
+			sessionFile: "/tmp/workflow-agent-submit.jsonl",
+			status: "parked",
+		});
+		const model = new AgentTranscriptViewerModel({
+			agentId: workflowAgentId,
+			transcript: agentTranscriptSource,
+			registry,
+			lifecycle: () => ({ ensureLive }),
+			terminalRows: () => 24,
+			expandKeys: [],
+			hubKeys: [],
+			onClose: vi.fn(),
+			onHubClose: vi.fn(),
+			settings: Settings.isolated(),
+		});
+
+		try {
+			expect(model.sendable).toBe(true);
+
+			model.draft = { text: "continue the workflow", cursor: "continue the workflow".length };
+			model.submit();
+			for (let i = 0; i < 5; i++) await Promise.resolve();
+
+			expect(ensureLive).toHaveBeenCalledTimes(1);
+			expect(ensureLive).toHaveBeenCalledWith(workflowAgentId);
+			expect(prompt).toHaveBeenCalledWith("continue the workflow", { streamingBehavior: "steer" });
+		} finally {
+			model.dispose();
+		}
 	});
 });

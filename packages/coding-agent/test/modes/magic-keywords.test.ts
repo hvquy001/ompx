@@ -6,7 +6,7 @@ import {
 	requestsOrchestrate,
 	requestsWorkflow,
 } from "@oh-my-pi/pi-coding-agent/modes/magic-keywords";
-import { clearBundledCommandsCache, loadBundledCommands } from "@oh-my-pi/pi-coding-agent/task/commands";
+import { loadBundledCommands } from "@oh-my-pi/pi-coding-agent/task/commands";
 
 describe("magic keyword registry", () => {
 	it("keeps ids and words unique so notice types and settings keys cannot collide", () => {
@@ -53,7 +53,7 @@ describe("orchestrate notice", () => {
 
 describe("workflow notice", () => {
 	const base = {
-		taskBatch: true,
+		tools: ["task", "eval"],
 		scoutAvailable: true,
 		evalTools: true,
 		py: true,
@@ -61,6 +61,13 @@ describe("workflow notice", () => {
 		freshAgents: false,
 		perCallModel: false,
 	};
+
+	it("points multi-phase tracking at todo only when the session has that tool", () => {
+		const phaseTracking = "capture it in a plan/TODO when it spans phases";
+		expect(renderWorkflowNotice({ ...base, tools: [...base.tools, "todo"] })).toContain(phaseTracking);
+		expect(renderWorkflowNotice(base)).not.toContain(phaseTracking);
+		expect(renderWorkflowNotice(base)).not.toContain("todo");
+	});
 
 	it("defaults to workpools and hides eval-defined tools when disabled", () => {
 		const enabled = renderWorkflowNotice(base);
@@ -114,15 +121,14 @@ describe("workflow notice", () => {
 			[off, 0],
 			[on, 2],
 		] as const) {
-			expect(text.match(/model=None\)/g) ?? []).toHaveLength(count);
-			expect(text.match(/, model \}\)/g) ?? []).toHaveLength(count);
+			expect(text.match(/model=None[,)]/g) ?? []).toHaveLength(count);
+			expect(text.match(/, model(, freshAgents)? \}\)/g) ?? []).toHaveLength(count);
 		}
 	});
 });
 
 describe("orchestrate slash command removal", () => {
 	it("is no longer bundled as a slash command", () => {
-		clearBundledCommandsCache();
 		const names = loadBundledCommands().map(command => command.name);
 		expect(names).not.toContain("orchestrate");
 		expect(names).toContain("init");

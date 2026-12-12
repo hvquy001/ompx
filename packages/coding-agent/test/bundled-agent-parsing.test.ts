@@ -8,8 +8,8 @@ import {
 } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { getBundledAgent } from "@oh-my-pi/pi-coding-agent/task/agents";
+import { AUTO_THINKING } from "@oh-my-pi/pi-coding-agent/thinking/levels";
 import { buildOutputValidator } from "@oh-my-pi/pi-coding-agent/tools/output-schema-validator";
-import { AUTO_THINKING } from "@oh-my-pi/pi-tui/thinking";
 
 // The fork pins bundled subagent reasoning instead of upstream's role-inheritance
 // contract (#4761): frontmatter locks `thinking-level: auto` so Jev/auto-thinking
@@ -49,7 +49,6 @@ describe("bundled agent parsing", () => {
 			"findings",
 		);
 
-		expect(findingValidator).toBeDefined();
 		expect(
 			findingValidator?.({
 				rule_id: "command-injection",
@@ -108,10 +107,7 @@ describe("bundled agent parsing", () => {
 		}
 	});
 
-	// The alias is expanded before it reaches the executor, so the role identity
-	// only survives as the `role` half of the selection. A subagent's inherited
-	// `retry.fallbackChains` entry is keyed off it — lose it and every bundled
-	// agent silently retries on the `default` role's chain.
+	// Retry fallback chains are keyed by role after its alias is expanded.
 	it("keeps the role identity of every alias-routed bundled agent through expansion", () => {
 		const settings = Settings.isolated({
 			modelRoles: {

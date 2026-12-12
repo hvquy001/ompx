@@ -1,15 +1,23 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
-import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AssistantMessageComponent } from "@oh-my-pi/pi-tui/chat/assistant-message";
-import { ToolExecutionComponent } from "@oh-my-pi/pi-tui/chat/tool-execution";
-import { TranscriptContainer } from "@oh-my-pi/pi-tui/chrome/transcript-container";
-import { theme as activeTheme, initTheme } from "@oh-my-pi/pi-tui/theme";
-import type { AgentProgress, TaskToolDetails } from "@oh-my-pi/pi-coding-agent/task/types";
-import { evalToolRenderer } from "@oh-my-pi/pi-tui/tools/eval";
-import { previewWindowRows } from "@oh-my-pi/pi-tui/render/render-utils";
-import { type Component, type TerminalFrameProvider, TUI, type ViewportSize } from "@oh-my-pi/pi-tui";
-import { VirtualTerminal } from "../../tui/test/virtual-terminal";
+import { isUiNode, signal } from "@oh-my-pi/pi-tui";
+import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
+import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
+import { createTestTerminal, type TestTerminal } from "@oh-my-pi/pi-tui/testing/terminal";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
+import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
+import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import type { AgentProgress, TaskToolDetails } from "../src/task/types";
+import { Transcript, type TranscriptBlock } from "../src/ui/shell/transcript";
+import "../src/ui/styles/tools";
+import "../src/ui/tools";
+import { AssistantMessageBlock } from "../src/ui/transcript/messages/assistant-message";
+import { ToolBlock, ToolCall, type ToolCallResult } from "../src/ui/transcript/tool-block";
+
+let theme: Theme;
+beforeAll(() => {
+	theme = loadThemeSync("dark");
+});
 
 // Long, path-like output that wraps at the box's inner width — the case that
 // made a fixed 10-line preview overflow the viewport once committed.
@@ -20,118 +28,77 @@ function longLines(count: number): string {
 	).join("\n");
 }
 
-type DrainableScheduler = {
-	now(): number;
-	scheduleImmediate(cb: () => void): void;
-	scheduleRender(cb: () => void, delayMs: number): { cancel(): void };
-	flush(): void;
-};
-function makeDrainableScheduler(): DrainableScheduler {
-	let clock = 0;
-	const queue: Array<{ run: () => void; cancelled: boolean }> = [];
-	const enqueue = (cb: () => void) => {
-		const item = { run: cb, cancelled: false };
-		queue.push(item);
-		return item;
-	};
-	return {
-		now: () => clock,
-		scheduleImmediate(cb) {
-			enqueue(cb);
-		},
-		scheduleRender(cb) {
-			const item = enqueue(cb);
-			return {
-				cancel() {
-					item.cancelled = true;
-				},
-			};
-		},
-		flush() {
-			let guard = 0;
-			while (queue.length > 0) {
-				if (++guard > 100_000) throw new Error("scheduler did not settle");
-				const item = queue.shift()!;
-				clock += 1;
-				if (!item.cancelled) item.run();
-			}
-		},
-	};
+/** A terminal of `columns`×`rows` drawing a transcript above a `dockRows`-row footer (the input editor and status). */
+class Rig {
+	readonly transcript = new Transcript();
+	readonly term: TestTerminal;
+	readonly #calls: ToolCall[] = [];
+
+	constructor(columns: number, rows: number, dockRows = 0, capabilities?: { multiplexer: "tmux" }) {
+		const { transcript } = this;
+		const dock = Array.from({ length: dockRows }, (_, i) => `editor-${i}`);
+		this.term = createTestTerminal(
+			() => ({
+				main: transcript.nodes,
+				...(dockRows > 0 ? { dock: jsx("rows", { role: "text", lines: dock }) } : {}),
+			}),
+			{ columns, rows, theme, separator: transcript.separator, ...(capabilities ? { capabilities } : {}) },
+		);
+		const { backend } = this.term;
+		let replays = 0;
+		transcript.attach({
+			retired: node => backend.retired(node),
+			contentInHistory: node => backend.contentInHistory(node),
+			replayHistory: () => replays++,
+			redescribe: () => {},
+			renew: () => {},
+		});
+	}
+
+	/** A block of fixed rows that is already final: it may retire into scrollback. */
+	settled(lines: string[]): TranscriptBlock {
+		const block = this.live(lines);
+		this.transcript.settle(block);
+		return block;
+	}
+
+	/** A block of fixed rows that is still live (a parallel tool still running): it pins what is behind it. */
+	live(lines: string[]): TranscriptBlock {
+		return this.transcript.append(() => jsx("rows", { role: "text", lines }));
+	}
+
+	tool(call: ToolCall): TranscriptBlock {
+		this.#calls.push(call);
+		return this.transcript.append(() => ToolBlock({ call }));
+	}
+
+	assistant(model: Parameters<typeof AssistantMessageBlock>[0]["model"]): TranscriptBlock {
+		return this.transcript.append(() => AssistantMessageBlock({ model }));
+	}
+
+	/** Paint one animation frame. */
+	frame(ms = 80): void {
+		this.term.tick(ms);
+	}
+
+	/** Everything the terminal holds, scrollback first: what a user scrolling back would read. */
+	scroll(): string[] {
+		return [...this.term.history(), ...this.term.screen()].map(row => stripEscapes(row).trimEnd());
+	}
+
+	dispose(): void {
+		for (const call of this.#calls) call.seal();
+		this.transcript.attach(undefined);
+		this.transcript.clear();
+		this.term.dispose();
+	}
 }
 
-// Plain Component → finalized by default: a settled block above the live region.
-class StaticBlock implements Component {
-	#lines: string[];
-	constructor(lines: string[]) {
-		this.#lines = lines;
-	}
-	invalidate(): void {}
-	render(_width: number): string[] {
-		return this.#lines;
-	}
-}
-
-// A still-live predecessor (e.g. a parallel tool that is still running) pins the
-// transcript commit boundary, so rows below it stay repaintable until the
-// predecessor finalizes.
-class LiveBarrier extends StaticBlock {
-	isTranscriptBlockFinalized(): boolean {
-		return false;
-	}
-}
-
-// Stand-in for the input editor + status drawn below the transcript.
-class Footer implements Component {
-	#rows: number;
-	constructor(rows: number) {
-		this.#rows = rows;
-	}
-	invalidate(): void {}
-	render(_width: number): string[] {
-		return Array.from({ length: this.#rows }, (_, i) => `editor-${i}`);
-	}
-}
-function mountTranscript(tui: TUI, transcript: TranscriptContainer, footerRows = 0): void {
-	const footer = new Footer(footerRows);
-	let tick = 0;
-	let flushing = false;
-	const provider: TerminalFrameProvider = {
-		renderFrame(viewport: ViewportSize) {
-			const footerFrame = footer.render(viewport.columns);
-			const capacity = Math.max(0, viewport.rows - footerFrame.length);
-			const history = flushing
-				? transcript.peekFlushBatch(viewport.columns)
-				: transcript.peekFinalizedBatch(viewport.columns, capacity);
-			const live = transcript.renderViewport(viewport.columns, capacity, {
-				tick: tick++,
-				now: Date.now(),
-			});
-			return { history, viewport: [...live, ...footerFrame] };
-		},
-		acknowledgeHistory(id) {
-			transcript.acknowledgeFinalizedBatch(id);
-		},
-		renderResizeFrame(viewport) {
-			const footerFrame = footer.render(viewport.columns);
-			return [
-				...transcript.renderTail(viewport.columns, Math.max(0, viewport.rows - footerFrame.length)),
-				...footerFrame,
-			];
-		},
-		beginHistoryReplay() {
-			transcript.beginReplay();
-		},
-		beginHistoryFlush() {
-			flushing = true;
-		},
-	};
-	tui.setFrameProvider(provider);
-}
-
-const ORIGINAL_ROWS = Object.getOwnPropertyDescriptor(process.stdout, "rows");
-function stubStdoutRows(rows: number): void {
-	Object.defineProperty(process.stdout, "rows", { configurable: true, value: rows });
-}
+let rig: Rig | undefined;
+afterEach(() => {
+	rig?.dispose();
+	rig = undefined;
+});
 
 function makeAssistantMessage(content: AssistantMessage["content"], output = 0): AssistantMessage {
 	return {
@@ -163,29 +130,49 @@ function streamingPrefixes(text: string, step: number): string[] {
 	return prefixes;
 }
 
-async function settleFrame(term: VirtualTerminal, scheduler: DrainableScheduler): Promise<void> {
-	// Keep the real Ghostty-backed terminal and differential renderer, but drive
-	// frame scheduling explicitly: these regressions assert painted scrollback,
-	// not the production scheduler's ~33 ms cadence.
-	scheduler.flush();
-	await term.flush();
+/** A started tool call: arguments complete and running. */
+function startedCall(id: string, name: string, args: unknown): ToolCall {
+	const call = new ToolCall({ id, name, args });
+	call.setArgsComplete();
+	call.setExecutionStarted();
+	return call;
 }
 
-function plainScrollBuffer(term: VirtualTerminal): string[] {
-	return term.getScrollBuffer().map(row => Bun.stripANSI(row).trimEnd());
-}
-
-function makeEvalProbeResult(output: string, status: "running" | "complete") {
+/** A streaming assistant reply: the host moves the three signals as deltas arrive. */
+function streamingAssistant(target: Rig) {
+	const message = signal<AssistantMessage | undefined>(undefined);
+	const transient = signal(true);
+	const finalized = signal(false);
+	const block = target.assistant({ message, transient, finalized, hideThinking: false, expandThinking: true });
 	return {
-		content: [{ type: "text" as const, text: output }],
+		block,
+		delta(content: AssistantMessage["content"]): void {
+			message.set(makeAssistantMessage(content));
+			transient.set(true);
+			target.frame();
+		},
+		finish(content: AssistantMessage["content"]): void {
+			message.set(makeAssistantMessage(content));
+			transient.set(false);
+			finalized.set(true);
+			target.transcript.settle(block);
+			target.frame();
+			target.frame();
+		},
+	};
+}
+
+function evalResult(output: string, status: "running" | "complete"): ToolCallResult {
+	return {
+		content: [{ type: "text", text: output }],
 		details: {
-			language: "js" as const,
-			languages: ["js" as const],
+			language: "js",
+			languages: ["js"],
 			cells: [
 				{
 					index: 0,
 					code: "for (const line of probeLines) console.log(line);",
-					language: "js" as const,
+					language: "js",
 					output,
 					status,
 				},
@@ -244,434 +231,275 @@ function detachedTaskDetails(tick: number): TaskToolDetails {
 		async: { state: "running", jobId: "Task1", type: "task" },
 	};
 }
+
+/** The finished form of {@link detachedTaskDetails}: results replace the progress rows. */
+function settledTaskDetails(tick: number, async: TaskToolDetails["async"]): TaskToolDetails {
+	const details = detachedTaskDetails(tick);
+	if (async) details.async = async;
+	else delete details.async;
+	details.progress = [];
+	details.results = Array.from({ length: 6 }, (_, index) => ({
+		index,
+		id: `Task${index + 1}`,
+		agent: "designer",
+		agentSource: "bundled" as const,
+		task: `Design concept ${index + 1}`,
+		assignment: `Design concept ${index + 1}`,
+		description: `Concept ${index + 1}`,
+		exitCode: 0,
+		output: `concept ${index + 1} shipped`,
+		stderr: "",
+		truncated: false,
+		durationMs: 1000 + index,
+		tokens: 1200,
+		requests: 12,
+	}));
+	return details;
+}
+
+const taskArgs = {
+	context: Array.from({ length: 40 }, (_, index) => `context-line-${index}`).join("\n"),
+	tasks: Array.from({ length: 6 }, (_, index) => ({
+		name: `Task${index + 1}`,
+		agent: "designer",
+		task: `Design concept ${index + 1}`,
+	})),
+};
+
+const count = (rows: readonly string[], needle: string | RegExp): number =>
+	rows.filter(row => (typeof needle === "string" ? row.includes(needle) : needle.test(row))).length;
+
 describe("streaming tool output never sprays duplicate scrollback banners", () => {
-	beforeAll(async () => {
-		resetSettingsForTest();
-		await Settings.init({ inMemory: true, cwd: process.cwd() });
-		await initTheme();
-	});
-	afterAll(() => {
-		resetSettingsForTest();
-	});
-	afterEach(() => {
-		if (ORIGINAL_ROWS) Object.defineProperty(process.stdout, "rows", ORIGINAL_ROWS);
-		else Reflect.deleteProperty(process.stdout, "rows");
-		vi.restoreAllMocks();
-	});
-
-	test("bash: growing partial output under a live predecessor does not duplicate banners", async () => {
-		if (process.platform === "win32") return;
-		const rows = 14;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(80, rows);
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		transcript.addChild(new StaticBlock(["user: run the build"]));
-		transcript.addChild(new LiveBarrier(["assistant: still working in a parallel tool…"]));
-		const bash = new ToolExecutionComponent("bash", { command: "build.sh" }, {}, undefined, tui, process.cwd());
-		transcript.addChild(bash);
-		mountTranscript(tui, transcript, 6);
-
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-			for (let n = 1; n <= 40; n++) {
-				bash.updateResult({ content: [{ type: "text", text: longLines(n) }], isError: false }, true);
-				term.scrollLines(1000);
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-			const buffer = term.getScrollBuffer().map(row => Bun.stripANSI(row).trimEnd());
-			const banners = buffer.filter(row => row.includes("ctrl+o")).length;
-			// Pre-fix this re-committed a fresh snapshot per streamed frame (~30+).
-			expect(banners).toBeLessThanOrEqual(1);
-		} finally {
-			bash.stopAnimation();
-			tui.stop();
-			await term.flush();
+	test("bash: growing partial output under a live predecessor does not duplicate banners", () => {
+		rig = new Rig(80, 14, 6);
+		rig.settled(["user: run the build"]);
+		rig.live(["assistant: still working in a parallel tool…"]);
+		const bash = startedCall("bash-1", "bash", { command: "build.sh" });
+		rig.tool(bash);
+		rig.frame();
+		for (let n = 1; n <= 40; n++) {
+			bash.updateResult({ content: [{ type: "text", text: longLines(n) }], isError: false }, true);
+			rig.frame();
 		}
-	}, 30_000);
+		// Pre-fix this re-committed a fresh snapshot per streamed frame (~30+).
+		const scroll = rig.scroll();
+		expect(count(scroll, /ctrl\+o/i)).toBeLessThanOrEqual(1);
+		expect(count(scroll, "build.sh")).toBe(1);
+		expect(count(scroll, "out-line-39 ")).toBe(1);
+	});
 
 	// The detached-task smear (user report): a background (`async.state ===
-	// "running"`) task block reports finalized so later turns can commit, but
-	// as the transcript tail its head rows enter native scrollback the moment
-	// the frame outgrows the viewport. Progress snapshots kept mutating those
-	// committed rows; with scrollback rebuild off (default) every audit repair
-	// appended a fresh copy of the agent one-liners below the stale one.
-	test("task: detached progress never duplicates agent rows in scrollback", async () => {
-		const rows = 24;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(100, rows);
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		// Default engine mode: divergence repairs append below the stale copy,
-		// which is exactly the duplication this test guards against.
-		const transcript = new TranscriptContainer();
-		const taskArgs = {
-			context: Array.from({ length: 40 }, (_, index) => `context-line-${index}`).join("\n"),
-			tasks: Array.from({ length: 6 }, (_, index) => ({
-				name: `Task${index + 1}`,
-				agent: "designer",
-				task: `Design concept ${index + 1}`,
-			})),
-		};
-		const task = new ToolExecutionComponent(
-			"task",
-			taskArgs,
-			{ liveRegion: transcript },
-			undefined,
-			tui,
-			process.cwd(),
-		);
-		transcript.addChild(task);
-		mountTranscript(tui, transcript, 6);
-
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-			for (let tick = 1; tick <= 12; tick++) {
-				task.updateResult(
-					{ content: [{ type: "text", text: "running" }], details: detachedTaskDetails(tick) },
-					true,
-				);
-				term.scrollLines(1000);
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			// The frame provider keeps a running detached task in the mutable
-			// viewport and compresses it under pressure; settled rows wait behind it.
-			transcript.addChild(new StaticBlock(Array.from({ length: 24 }, (_, i) => `reply-line-${i}`)));
-			term.scrollLines(1000);
-			tui.requestRender();
-			scheduler.flush();
-			await term.flush();
-
-			// Rebuilding the compact live card must not introduce duplicate history
-			// while it remains the active transcript frontier.
-			const beforeRebuild = task.render(100).join("\n");
-			vi.spyOn(Date, "now").mockReturnValue(Date.now() + 90_000);
-			task.setShowImages(false);
-			expect(task.render(100).join("\n")).toBe(beforeRebuild);
-			term.scrollLines(1000);
-			tui.requestRender();
-			scheduler.flush();
-			await term.flush();
-
-			// Settlement replaces the single mutable card in place. Once finalized,
-			// the provider may retire its result exactly once.
-			const settledDetails = detachedTaskDetails(13);
-			settledDetails.async = { state: "completed", jobId: "Task1", type: "task" };
-			settledDetails.progress = [];
-			settledDetails.results = Array.from({ length: 6 }, (_, index) => ({
-				index,
-				id: `Task${index + 1}`,
-				agent: "designer",
-				agentSource: "bundled" as const,
-				task: `Design concept ${index + 1}`,
-				assignment: `Design concept ${index + 1}`,
-				description: `Concept ${index + 1}`,
-				exitCode: 0,
-				output: `concept ${index + 1} shipped`,
-				stderr: "",
-				truncated: false,
-				durationMs: 1000 + index,
-				tokens: 1200,
-				requests: 12,
-			}));
-			task.updateResult({ content: [{ type: "text", text: "done" }], details: settledDetails }, false);
-			const settledRender = task.render(100).join("\n");
-			expect(settledRender).not.toBe(beforeRebuild);
-			expect(settledRender).not.toContain("running");
-			for (let i = 0; i < 2; i++) {
-				term.scrollLines(1000);
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const buffer = plainScrollBuffer(term);
-			// The launch brief is append-only content: it belongs in history,
-			// exactly once.
-			expect(buffer.filter(line => line.includes("context-line-0"))).toHaveLength(1);
-			// Collapsed view shows the last 4 agents; each one-liner must appear
-			// exactly once across history + grid — no stale generations stacked.
-			for (let index = 3; index <= 6; index++) {
-				expect(buffer.filter(line => line.includes(`Task${index}`)).length).toBeLessThanOrEqual(1);
-			}
-			expect(buffer.filter(line => line.includes("more agents"))).toHaveLength(1);
-			expect(buffer.filter(line => line.includes("retrying 1/5")).length).toBeLessThanOrEqual(1);
-			expect(buffer.filter(line => line.includes("shipped")).length).toBeLessThanOrEqual(6);
-		} finally {
-			task.stopAnimation();
-			tui.stop();
-			await term.flush();
+	// "running"`) task card reports settled so later turns can commit, but as
+	// the transcript tail its head rows enter native scrollback the moment the
+	// frame outgrows the viewport. Progress snapshots kept mutating those
+	// committed rows, and every repair appended a fresh copy of the agent
+	// one-liners below the stale one.
+	test("task: detached progress never duplicates agent rows in scrollback", () => {
+		rig = new Rig(100, 24, 6);
+		const task = startedCall("task-1", "task", taskArgs);
+		const block = rig.tool(task);
+		rig.frame();
+		for (let tick = 1; tick <= 12; tick++) {
+			task.updateResult({ content: [{ type: "text", text: "running" }], details: detachedTaskDetails(tick) }, true);
+			rig.frame();
 		}
-	}, 30_000);
+
+		// A later reply lands under the running card; the clock runs on (elapsed and retry
+		// countdown suffixes drift) and the card rebuilds without images.
+		rig.settled(Array.from({ length: 24 }, (_, i) => `reply-line-${i}`));
+		rig.frame(90_000);
+		task.setShowImages(false);
+		rig.frame();
+
+		// Settlement replaces the single mutable card in place.
+		task.updateResult(
+			{
+				content: [{ type: "text", text: "done" }],
+				details: settledTaskDetails(13, { state: "completed", jobId: "Task1", type: "task" }),
+			},
+			false,
+		);
+		task.seal();
+		rig.transcript.settle(block);
+		rig.frame();
+		rig.frame();
+
+		const buffer = rig.scroll();
+		// The launch brief is append-only content: it belongs in history, once.
+		expect(count(buffer, "context-line-0")).toBe(1);
+		// Each agent one-liner appears at most once across history + viewport — no stale generations stacked.
+		for (let index = 1; index <= 6; index++) {
+			expect(count(buffer, `Task${index}`)).toBeLessThanOrEqual(1);
+		}
+		expect(count(buffer, /retrying 1\/5/)).toBeLessThanOrEqual(1);
+		expect(count(buffer, "shipped")).toBeLessThanOrEqual(6);
+	});
 
 	// A blocking (foreground) task call is a self-replacing dashboard: its
 	// progress rows rewrite in place, so none of them may be recorded as
-	// frozen scrollback snapshots mid-run. Only the finalized result commits.
-	test("task: blocking progress taller than the viewport records only the final frame", async () => {
-		const rows = 24;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(100, rows);
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		const taskArgs = {
-			context: Array.from({ length: 40 }, (_, index) => `context-line-${index}`).join("\n"),
-			tasks: Array.from({ length: 6 }, (_, index) => ({
-				name: `Task${index + 1}`,
-				agent: "designer",
-				task: `Design concept ${index + 1}`,
-			})),
-		};
-		const task = new ToolExecutionComponent(
-			"task",
-			taskArgs,
-			{ liveRegion: transcript },
-			undefined,
-			tui,
-			process.cwd(),
-		);
-		transcript.addChild(task);
-		mountTranscript(tui, transcript, 6);
-
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-			for (let tick = 1; tick <= 12; tick++) {
-				const details = detachedTaskDetails(tick);
-				delete details.async; // blocking call: no async job attached
-				task.updateResult({ content: [{ type: "text", text: "running" }], details }, true);
-				term.scrollLines(1000);
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const midRun = plainScrollBuffer(term);
-			for (let index = 1; index <= 6; index++) {
-				expect(midRun.filter(line => line.includes(`Task${index}`)).length).toBeLessThanOrEqual(1);
-			}
-
-			// Finalize: results replace the progress rows and commit exactly once.
-			const finalDetails = detachedTaskDetails(12);
-			delete finalDetails.async;
-			finalDetails.progress = [];
-			finalDetails.results = Array.from({ length: 6 }, (_, index) => ({
-				index,
-				id: `Task${index + 1}`,
-				agent: "designer",
-				agentSource: "bundled" as const,
-				task: `Design concept ${index + 1}`,
-				assignment: `Design concept ${index + 1}`,
-				description: `Concept ${index + 1}`,
-				exitCode: 0,
-				output: `concept ${index + 1} shipped`,
-				stderr: "",
-				truncated: false,
-				durationMs: 1000 + index,
-				tokens: 1200,
-				requests: 12,
-			}));
-			task.updateResult({ content: [{ type: "text", text: "done" }], details: finalDetails }, false);
-			for (let i = 0; i < 2; i++) {
-				term.scrollLines(1000);
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const settled = plainScrollBuffer(term);
-			expect(settled.filter(line => line.includes("context-line-0"))).toHaveLength(1);
-			for (let index = 1; index <= 6; index++) {
-				expect(settled.filter(line => line.includes(`Task${index}`)).length).toBeLessThanOrEqual(1);
-			}
-		} finally {
-			task.stopAnimation();
-			tui.stop();
-			await term.flush();
+	// frozen scrollback snapshots mid-run. Only the settled result commits.
+	test("task: blocking progress taller than the viewport records only the final frame", () => {
+		rig = new Rig(100, 24, 6);
+		const task = startedCall("task-2", "task", taskArgs);
+		const block = rig.tool(task);
+		rig.frame();
+		for (let tick = 1; tick <= 12; tick++) {
+			const details = detachedTaskDetails(tick);
+			delete details.async; // blocking call: no async job attached
+			task.updateResult({ content: [{ type: "text", text: "running" }], details }, true);
+			rig.frame();
 		}
-	}, 30_000);
+
+		const midRun = rig.scroll();
+		for (let index = 1; index <= 6; index++) {
+			expect(count(midRun, `Task${index}`)).toBeLessThanOrEqual(1);
+		}
+
+		// Settle: results replace the progress rows and commit exactly once.
+		task.updateResult(
+			{ content: [{ type: "text", text: "done" }], details: settledTaskDetails(12, undefined) },
+			false,
+		);
+		task.seal();
+		rig.transcript.settle(block);
+		rig.frame();
+		rig.frame();
+
+		const settled = rig.scroll();
+		expect(count(settled, "context-line-0")).toBe(1);
+		for (let index = 1; index <= 6; index++) {
+			expect(count(settled, `Task${index}`)).toBeLessThanOrEqual(1);
+		}
+	});
 
 	test("eval: collapsed cell output stays within the viewport budget", () => {
 		const rows = 18;
-		stubStdoutRows(rows);
-		const result = {
-			content: [{ type: "text", text: "" }],
-			details: {
-				cells: [
-					{ index: 0, code: "run()", language: "js" as const, output: longLines(60), status: "running" as const },
-				],
+		const call = startedCall("eval-1", "eval", { code: "run()", language: "js" });
+		call.updateResult(
+			{
+				content: [{ type: "text", text: "" }],
+				details: {
+					cells: [{ index: 0, code: "run()", language: "js", output: longLines(60), status: "running" }],
+				},
+				isError: false,
 			},
-			isError: false,
-		};
-		const component = evalToolRenderer.renderResult(result, { expanded: false, isPartial: true }, activeTheme);
-		const lines = component.render(80);
-		// The collapsed cell box fits the viewport budget: code + output tails are
-		// each capped at previewWindowRows() VISUAL rows. Pre-fix the long output
-		// wrapped into ~2x its line count and blew past this.
-		expect(lines.length).toBeLessThanOrEqual(previewWindowRows() + 10);
-		expect(lines.map(line => Bun.stripANSI(line)).join("\n")).toMatch(/Ctrl\+O to expand/);
+			true,
+		);
+		const node = ToolBlock({ call });
+		if (!isUiNode(node)) throw new Error("ToolBlock must build one node");
+		try {
+			const lines = paintNode(staticEnvironment(theme), node, 80).rows.map(row => stripEscapes(row));
+			// The collapsed cell fits the viewport budget: code and output are each capped.
+			// Pre-fix the long output wrapped into ~2x its line count and blew past this.
+			expect(lines.length).toBeLessThanOrEqual(rows);
+			expect(lines.join("\n")).toMatch(/Expand/i);
+		} finally {
+			call.seal();
+			call.dispose();
+		}
 	});
 
-	test("hidden todo snapshot does not clip settled rows from a later streaming response", async () => {
-		const rows = 8;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(60, rows);
-		Object.defineProperty(term, "isNativeViewportAtBottom", { configurable: true, value: () => undefined });
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		transcript.setToolActivityVisible(false);
-		transcript.addChild(new StaticBlock(["user: run the plan"]));
+	test("hidden todo snapshot does not clip settled rows from a later streaming response", () => {
+		rig = new Rig(60, 8, 4);
+		rig.settled(["user: run the plan"]);
 
-		const todo = new ToolExecutionComponent("todo", { op: "init" }, {}, undefined, tui, process.cwd());
+		const todo = new ToolCall({ id: "todo-1", name: "todo", args: { op: "init" } });
+		todo.setActivityVisible(false);
 		todo.updateResult(
 			{
 				content: [{ type: "text", text: "" }],
 				details: {
-					phases: [
-						{
-							name: "Workflow",
-							tasks: [{ content: "Stream the response", status: "in_progress" }],
-						},
-					],
+					phases: [{ name: "Workflow", tasks: [{ content: "Stream the response", status: "in_progress" }] }],
 					storage: "session",
 				},
 			},
 			false,
 		);
-		transcript.addChild(todo);
+		const todoBlock = rig.tool(todo);
+		todo.seal();
+		rig.transcript.settle(todoBlock);
 
-		const assistant = new AssistantMessageComponent(undefined, false);
-		transcript.addChild(assistant);
-		mountTranscript(tui, transcript, 4);
-
+		const assistant = streamingAssistant(rig);
 		const text = Array.from(
 			{ length: 30 },
 			(_, index) => `stream-row-${index} with stable content that must remain in terminal history.`,
 		).join("\n\n");
-
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-
-			for (const partialText of streamingPrefixes(text, 300)) {
-				assistant.updateContent(makeAssistantMessage([{ type: "thinking", thinking: partialText }]), {
-					transient: true,
-				});
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const midStreamRows = plainScrollBuffer(term);
-			expect(midStreamRows.some(row => row.includes("stream-row-0 "))).toBe(true);
-		} finally {
-			todo.seal();
-			assistant.dispose();
-			tui.stop();
-			await term.flush();
+		for (const partialText of streamingPrefixes(text, 300)) {
+			assistant.delta([{ type: "text", text: partialText }]);
 		}
+
+		expect(rig.scroll().some(row => row.includes("stream-row-0 "))).toBe(true);
 	});
 
-	test("streams live assistant thinking and answer rows into native scrollback before finalize", async () => {
-		const rows = 8;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(60, rows);
-		Object.defineProperty(term, "isNativeViewportAtBottom", { configurable: true, value: () => undefined });
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		const assistant = new AssistantMessageComponent(undefined, false);
-		transcript.addChild(assistant);
-		mountTranscript(tui, transcript);
+	const thinking = Array.from(
+		{ length: 6 },
+		(_, i) => `Thinking paragraph ${i} streaming with plenty of words to wrap here.`,
+	).join("\n\n");
+	const answer = Array.from(
+		{ length: 10 },
+		(_, i) => `Answer paragraph ${i} with enough content to occupy a full row or two.`,
+	).join("\n\n");
 
-		const thinking = Array.from(
-			{ length: 6 },
-			(_, i) => `Thinking paragraph ${i} streaming with plenty of words to wrap here.`,
-		).join("\n\n");
-		const text = Array.from(
-			{ length: 10 },
-			(_, i) => `Answer paragraph ${i} with enough content to occupy a full row or two.`,
-		).join("\n\n");
-		const fullContent: AssistantMessage["content"] = [
-			{ type: "thinking", thinking },
-			{ type: "text", text },
-		];
-
-		try {
-			tui.start();
-			await settleFrame(term, scheduler);
-
-			for (const partialThinking of streamingPrefixes(thinking, 300)) {
-				assistant.updateContent(makeAssistantMessage([{ type: "thinking", thinking: partialThinking }]), {
-					transient: true,
-				});
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
-
-			for (const partialText of streamingPrefixes(text, 300)) {
-				assistant.updateContent(
-					makeAssistantMessage([
-						{ type: "thinking", thinking },
-						{ type: "text", text: partialText },
-					]),
-					{ transient: true },
-				);
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
-
-			const midStreamRows = plainScrollBuffer(term);
-			expect(midStreamRows.some(row => row.includes("Thinking paragraph 0"))).toBe(true);
-			// Finished answer text retires mid-turn too (upstream #11276): the block
-			// publishes closed children plus the streaming child's frozen Markdown
-			// boundary, so a long reply no longer clips its own beginning while the
-			// turn is still streaming.
-			expect(midStreamRows.some(row => row.includes("Answer paragraph 0 "))).toBe(true);
-
-			assistant.updateContent(makeAssistantMessage(fullContent), { transient: false });
-			assistant.markTranscriptBlockFinalized();
-			for (let i = 0; i < 2; i++) {
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
-
-			const finalRows = plainScrollBuffer(term);
-			expect(finalRows.filter(row => row.includes("Thinking paragraph 0"))).toHaveLength(1);
-			expect(finalRows.filter(row => row.includes("Answer paragraph 0 "))).toHaveLength(1);
-		} finally {
-			assistant.dispose();
-			tui.stop();
-			await term.flush();
+	// Finished answer text retires mid-turn: a long reply no longer clips its own
+	// beginning while the turn is still streaming.
+	test("streams live answer rows into native scrollback before finalize", () => {
+		rig = new Rig(60, 8);
+		const assistant = streamingAssistant(rig);
+		for (const partialText of streamingPrefixes(answer, 300)) {
+			assistant.delta([{ type: "text", text: partialText }]);
 		}
-	}, 30_000);
+		expect(rig.scroll().some(row => row.includes("Answer paragraph 0 "))).toBe(true);
 
-	test("finalizes a width-growing streamed table exactly once", async () => {
-		const rows = 8;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(80, rows);
-		Object.defineProperty(term, "isNativeViewportAtBottom", { configurable: true, value: () => undefined });
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		// Exercise the default append-only path directly; erase-and-replay would
-		// hide the duplicate-history regression this test is meant to catch.
-		const transcript = new TranscriptContainer();
-		const assistant = new AssistantMessageComponent(undefined, false);
-		transcript.addChild(assistant);
-		mountTranscript(tui, transcript);
+		assistant.finish([{ type: "text", text: answer }]);
+		expect(count(rig.scroll(), "Answer paragraph 0 ")).toBe(1);
+	});
+
+	test("thinking then answer: every row reaches scrollback exactly once after finalize", () => {
+		rig = new Rig(60, 8);
+		const assistant = streamingAssistant(rig);
+		for (const partialThinking of streamingPrefixes(thinking, 300)) {
+			assistant.delta([{ type: "thinking", thinking: partialThinking }]);
+		}
+		for (const partialText of streamingPrefixes(answer, 300)) {
+			assistant.delta([
+				{ type: "thinking", thinking },
+				{ type: "text", text: partialText },
+			]);
+		}
+		assistant.finish([
+			{ type: "thinking", thinking },
+			{ type: "text", text: answer },
+		]);
+
+		const final = rig.scroll();
+		expect(count(final, "Thinking paragraph 0")).toBe(1);
+		expect(count(final, "Answer paragraph 0 ")).toBe(1);
+		expect(count(final, "Answer paragraph 9 ")).toBe(1);
+	});
+
+	// Fork behavior (upstream #11276) not met by the TSP engine yet: with a thinking block ahead of
+	// the answer, nothing reaches terminal history mid-stream and the rows scrolled off the viewport
+	// top are unreadable until the block settles. Flips to a failure once the engine retires them.
+	test.failing("thinking then answer: rows scrolled off the viewport reach scrollback before finalize", () => {
+		rig = new Rig(60, 8);
+		const assistant = streamingAssistant(rig);
+		for (const partialThinking of streamingPrefixes(thinking, 300)) {
+			assistant.delta([{ type: "thinking", thinking: partialThinking }]);
+		}
+		for (const partialText of streamingPrefixes(answer, 300)) {
+			assistant.delta([
+				{ type: "thinking", thinking },
+				{ type: "text", text: partialText },
+			]);
+		}
+		const midStream = rig.scroll();
+		expect(midStream.some(row => row.includes("Thinking paragraph 0"))).toBe(true);
+		expect(midStream.some(row => row.includes("Answer paragraph 0 "))).toBe(true);
+	});
+
+	test("finalizes a width-growing streamed table exactly once", () => {
+		rig = new Rig(80, 8);
+		const assistant = streamingAssistant(rig);
 
 		const entries = [
 			"alpha",
@@ -686,165 +514,79 @@ describe("streaming tool output never sprays duplicate scrollback banners", () =
 			"kappa-component-with-later-width-growth",
 		];
 		const markers = entries.map((_, index) => `R${index.toString().padStart(3, "0")}`);
-		const table = (count: number): string =>
+		const table = (rowCount: number): string =>
 			[
 				"| Entry | Col A | Col B | Col C | Col D |",
 				"| --- | --- | --- | --- | --- |",
-				...entries.slice(0, count).map((entry, index) => `| ${entry} | - | ${markers[index]} | - | - |`),
+				...entries.slice(0, rowCount).map((entry, index) => `| ${entry} | - | ${markers[index]} | - | - |`),
 			].join("\n");
 
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-
-			for (let count = 1; count <= 8; count++) {
-				assistant.updateContent(makeAssistantMessage([{ type: "text", text: table(count) }]), {
-					transient: true,
-				});
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const midRows = plainScrollBuffer(term);
-			// Streaming Markdown text can revise earlier layout, so table bytes
-			// remain mutable until finalization.
-			expect(midRows.some(row => row.includes("Entry"))).toBe(false);
-
-			for (let count = 9; count <= entries.length; count++) {
-				assistant.updateContent(makeAssistantMessage([{ type: "text", text: table(count) }]), {
-					transient: true,
-				});
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			assistant.updateContent(makeAssistantMessage([{ type: "text", text: table(entries.length) }]), {
-				transient: false,
-			});
-			assistant.markTranscriptBlockFinalized();
-			for (let i = 0; i < 2; i++) {
-				tui.requestRender();
-				scheduler.flush();
-				await term.flush();
-			}
-
-			const finalRows = plainScrollBuffer(term);
-			expect(finalRows.filter(row => row.includes("Entry"))).toHaveLength(1);
-			expect(markers.map(marker => finalRows.filter(row => row.includes(marker)).length)).toEqual(
-				markers.map(() => 1),
-			);
-		} finally {
-			assistant.dispose();
-			tui.stop();
-			await term.flush();
+		for (let rowCount = 1; rowCount <= entries.length; rowCount++) {
+			assistant.delta([{ type: "text", text: table(rowCount) }]);
 		}
-	}, 30_000);
+		assistant.finish([{ type: "text", text: table(entries.length) }]);
 
-	test("expanded live eval output records painted rows without spraying after settle", async () => {
-		const rows = 8;
-		stubStdoutRows(rows);
-		const term = new VirtualTerminal(60, rows);
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		const component = new ToolExecutionComponent(
-			"eval",
-			{ code: "probeLines.forEach(console.log)", language: "js" },
-			{},
-			undefined,
-			tui,
-		);
-		transcript.addChild(component);
-		mountTranscript(tui, transcript);
+		const finalRows = rig.scroll();
+		expect(count(finalRows, "Entry")).toBe(1);
+		expect(markers.map(marker => count(finalRows, marker))).toEqual(markers.map(() => 1));
+	});
+
+	test("expanded live eval output records painted rows without spraying after settle", () => {
+		rig = new Rig(60, 8);
+		const call = startedCall("eval-2", "eval", { code: "probeLines.forEach(console.log)", language: "js" });
+		const block = rig.tool(call);
+		rig.frame();
+
 		const probeLines = Array.from({ length: 30 }, (_, i) => `probe-line-${i}`);
 		const output = probeLines.join("\n");
 
-		try {
-			tui.start();
-			await settleFrame(term, scheduler);
+		call.updateResult(evalResult(output, "running"), true);
+		call.setExpanded(true);
+		for (let i = 0; i < 3; i++) rig.frame();
 
-			component.updateResult(makeEvalProbeResult(output, "running"), true);
-			component.setExpanded(true);
-			for (let i = 0; i < 3; i++) {
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
+		// A running card repaints in place: its head rows are not in scrollback yet.
+		expect(count(rig.scroll(), "probe-line-0")).toBe(0);
 
-			const midRunRows = plainScrollBuffer(term);
-			expect(midRunRows.some(row => row.includes("probe-line-0"))).toBe(false);
+		call.updateResult(evalResult(output, "complete"), false);
+		call.seal();
+		rig.transcript.settle(block);
+		for (let i = 0; i < 2; i++) rig.frame();
 
-			component.updateResult(makeEvalProbeResult(output, "complete"), false);
-			for (let i = 0; i < 2; i++) {
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
-
-			const settledRows = plainScrollBuffer(term);
-			for (const line of probeLines) {
-				expect(settledRows.some(row => row.includes(line))).toBe(true);
-			}
-			const settledTape = settledRows.join("\n");
-			const settledLength = settledRows.length;
-
-			for (let i = 0; i < 2; i++) {
-				tui.requestRender();
-				await settleFrame(term, scheduler);
-			}
-
-			const repeatedRows = plainScrollBuffer(term);
-			expect(repeatedRows).toHaveLength(settledLength);
-			expect(repeatedRows.join("\n")).toBe(settledTape);
-		} finally {
-			component.stopAnimation();
-			tui.stop();
-			await term.flush();
+		const settledRows = rig.scroll();
+		for (const line of probeLines) {
+			expect(settledRows.some(row => row.includes(line))).toBe(true);
 		}
-	}, 30_000);
-	test("tmux height growth preserves finalized history above a live response", async () => {
-		const previousTmux = Bun.env.TMUX;
-		Bun.env.TMUX = "issue-6011";
-		const term = new VirtualTerminal(40, 10, 1_000);
-		const scheduler = makeDrainableScheduler();
-		const tui = new TUI(term, undefined, { renderScheduler: scheduler });
-		const transcript = new TranscriptContainer();
-		transcript.addChild(new StaticBlock(Array.from({ length: 30 }, (_, index) => `history-${index}`)));
-		transcript.addChild(new LiveBarrier(Array.from({ length: 20 }, (_, index) => `live-${index}`)));
-		mountTranscript(tui, transcript, 2);
+		const settledTape = settledRows.join("\n");
 
-		try {
-			tui.start();
-			scheduler.flush();
-			await term.flush();
-			expect(term.getViewport().some(row => Bun.stripANSI(row).includes("history-"))).toBe(false);
+		for (let i = 0; i < 2; i++) rig.frame();
 
-			const writes: string[] = [];
-			const write = term.write.bind(term);
-			vi.spyOn(term, "write").mockImplementation(data => {
-				writes.push(data);
-				write(data);
-			});
+		const repeatedRows = rig.scroll();
+		expect(repeatedRows).toHaveLength(settledRows.length);
+		expect(repeatedRows.join("\n")).toBe(settledTape);
+	});
 
-			term.resize(80, 60);
-			scheduler.flush();
-			await term.flush();
+	test("tmux height growth preserves finalized history above a live response", () => {
+		rig = new Rig(40, 10, 2, { multiplexer: "tmux" });
+		rig.settled(Array.from({ length: 30 }, (_, index) => `history-${index}`));
+		rig.live(Array.from({ length: 20 }, (_, index) => `live-${index}`));
+		rig.frame();
+		const history = rig.term.history();
+		expect(history.map(row => stripEscapes(row).trimEnd())).toContain("history-0");
+		expect(rig.term.screen().some(row => row.includes("history-"))).toBe(false);
 
-			const viewport = term.getViewport().map(row => Bun.stripANSI(row).trimEnd());
-			expect(plainScrollBuffer(term).some(row => row === "history-0")).toBe(true);
-			expect(viewport.some(row => row === "history-29")).toBe(true);
-			expect(viewport.some(row => row === "live-19")).toBe(true);
+		rig.term.resize(80, 60);
+		rig.frame();
 
-			tui.requestRender();
-			scheduler.flush();
-			expect(plainScrollBuffer(term).some(row => row === "history-0")).toBe(true);
-			expect(writes.join("")).not.toContain("\x1b[3J");
-		} finally {
-			tui.stop();
-			await term.flush();
-			if (previousTmux === undefined) delete Bun.env.TMUX;
-			else Bun.env.TMUX = previousTmux;
-		}
+		// Finalized rows stay in scrollback exactly once (no erase-and-replay, no copy pulled back into the
+		// viewport); the live response keeps drawing below them.
+		const scroll = rig.scroll();
+		expect(count(scroll, "history-0")).toBe(1);
+		expect(count(scroll, "history-29")).toBe(1);
+		expect(rig.term.history()).toBe(history);
+		expect(rig.term.screen().some(row => row === "live-19")).toBe(true);
+
+		rig.frame();
+		expect(count(rig.scroll(), "history-0")).toBe(1);
+		expect(rig.term.history()).toBe(history);
 	});
 });

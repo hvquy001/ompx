@@ -14,7 +14,7 @@ import writeTemplate from "../prompts/learnings/write.md" with { type: "text" };
 import type { AgentSession, AgentSessionEvent } from "../session/agent-session";
 import * as taskExecutor from "../task/executor";
 import type { AgentDefinition } from "../task/types";
-import type { SingleResult } from "@oh-my-pi/pi-tui/tools/task";
+import type { SingleResult } from "../task/task-details";
 import { isLowSignalTitleInput } from "../tiny/text";
 import {
 	createLearningAuditRun,

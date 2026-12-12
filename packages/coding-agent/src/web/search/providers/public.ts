@@ -192,6 +192,10 @@ export class PublicWebProvider extends SearchProvider {
 		return true;
 	}
 
+	override isKeyless(): boolean {
+		return true;
+	}
+
 	search(params: SearchParams): Promise<SearchResponse> {
 		return searchPublicWeb(params);
 	}

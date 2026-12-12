@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+	applyStealthPatches,
 	buildStealthInjectionScriptForTest,
-	configureUserAgentTargetsForTest,
-	targetSupportsUserAgentOverrideForTest,
+	STEALTH_SCRIPTS,
 } from "@oh-my-pi/pi-coding-agent/tools/browser/launch";
-import type { Browser, CDPSession, Target } from "puppeteer-core";
+import type { Browser, CDPSession, Page, Target } from "puppeteer-core";
 
 type SentCommand = {
 	method: string;
@@ -94,6 +94,18 @@ const override = {
 	},
 };
 
+/**
+ * Runs the target-wide user-agent setup through its public entry point. An empty `stealthScripts` list
+ * skips the page probe and the bootstrap, so only the per-target override path executes.
+ */
+async function configureTargets(browser: FakeBrowser): Promise<void> {
+	await applyStealthPatches(browser as unknown as Browser, {} as unknown as Page, {
+		browserSession: null,
+		override,
+		stealthScripts: [],
+	});
+}
+
 describe("browser stealth bootstrap", () => {
 	it("uses documentElement as the iframe container when document.head is unavailable", () => {
 		type NativeWindow = Pick<
@@ -167,7 +179,9 @@ describe("browser stealth bootstrap", () => {
 	});
 
 	it("caches Reflect methods before any stealth scripts run", () => {
-		const script = buildStealthInjectionScriptForTest();
+		// The worker patch ships as source text for the worker realm, where the page-realm caches do not exist.
+		const pageScripts = Object.values(STEALTH_SCRIPTS).filter(script => script !== STEALTH_SCRIPTS.worker);
+		const script = buildStealthInjectionScriptForTest(pageScripts);
 		expect(script).toContain("const Reflect_get = nativeWindow.Reflect.get");
 		expect(script).toContain("const Reflect_apply = nativeWindow.Reflect.apply");
 		expect(script).not.toContain("Reflect" + ".get(");
@@ -175,7 +189,7 @@ describe("browser stealth bootstrap", () => {
 	});
 });
 describe("browser stealth target setup", () => {
-	it("attempts user-agent override for page-like existing targets and skips non-page worker/browser targets", async () => {
+	it("attempts user-agent override for page-like and worker existing targets and skips browser/other targets", async () => {
 		const page = new FakeTarget("page");
 		const webview = new FakeTarget("webview");
 		const backgroundPage = new FakeTarget("background_page");
@@ -193,29 +207,35 @@ describe("browser stealth target setup", () => {
 			other,
 		]);
 
-		await configureUserAgentTargetsForTest(browser as unknown as Browser, { browserSession: null, override });
+		await configureTargets(browser);
 
 		expect(page.createCalls).toBe(1);
 		expect(webview.createCalls).toBe(1);
 		expect(backgroundPage.createCalls).toBe(1);
-		expect(serviceWorker.createCalls).toBe(0);
-		expect(sharedWorker.createCalls).toBe(0);
+		expect(serviceWorker.createCalls).toBe(1);
+		expect(sharedWorker.createCalls).toBe(1);
 		expect(browserTarget.createCalls).toBe(0);
 		expect(other.createCalls).toBe(0);
 		expect(page.session.detached).toBe(true);
 		expect(webview.session.detached).toBe(true);
 		expect(backgroundPage.session.detached).toBe(true);
+		expect(serviceWorker.session.detached).toBe(true);
+		expect(sharedWorker.session.detached).toBe(true);
 	});
 
-	it("classifies only targets with page surfaces as user-agent override targets", () => {
-		const supportedTypes = ["page", "webview", "background_page"];
-		const skippedTypes = ["browser", "service_worker", "shared_worker", "other"];
+	it("classifies only page surfaces and shared/service workers as user-agent override targets", async () => {
+		const supportedTypes = ["page", "webview", "background_page", "shared_worker", "service_worker"];
+		const skippedTypes = ["browser", "other"];
 
 		for (const type of supportedTypes) {
-			expect(targetSupportsUserAgentOverrideForTest({ type: () => type } as unknown as Target)).toBe(true);
+			const target = new FakeTarget(type);
+			await configureTargets(new FakeBrowser([target]));
+			expect(target.createCalls).toBe(1);
 		}
 		for (const type of skippedTypes) {
-			expect(targetSupportsUserAgentOverrideForTest({ type: () => type } as unknown as Target)).toBe(false);
+			const target = new FakeTarget(type);
+			await configureTargets(new FakeBrowser([target]));
+			expect(target.createCalls).toBe(0);
 		}
 	});
 
@@ -225,10 +245,10 @@ describe("browser stealth target setup", () => {
 		const browser = new FakeBrowser([slowPage]);
 		const started = performance.now();
 
-		await configureUserAgentTargetsForTest(browser as unknown as Browser, { browserSession: null, override }, 50);
+		await configureTargets(browser);
 
 		const elapsed = performance.now() - started;
-		expect(elapsed).toBeGreaterThanOrEqual(45);
-		expect(elapsed).toBeLessThan(500);
-	});
+		expect(elapsed).toBeGreaterThanOrEqual(4_500);
+		expect(elapsed).toBeLessThan(10_000);
+	}, 15_000);
 });

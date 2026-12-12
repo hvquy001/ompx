@@ -3,16 +3,16 @@ import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/typ
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 
 function createRuntimeHarness(options?: { collabGuest?: boolean }) {
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 	const showAgentHub = vi.fn();
 	const showStatus = vi.fn();
 	return {
-		setText,
+		clearDraft,
 		showAgentHub,
 		showStatus,
 		runtime: {
 			ctx: {
-				editor: { setText } as unknown as InteractiveModeContext["editor"],
+				composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 				showAgentHub,
 				showStatus,
 				collabGuest: options?.collabGuest ? {} : undefined,
@@ -22,14 +22,14 @@ function createRuntimeHarness(options?: { collabGuest?: boolean }) {
 }
 
 describe("/subagents slash command", () => {
-	it("opens the live Agent Hub and clears the editor", async () => {
+	it("opens the live Agent Hub and clears the draft", async () => {
 		const harness = createRuntimeHarness();
 
 		expect(await executeBuiltinSlashCommand("/subagents", harness.runtime)).toBe(true);
 
 		expect(harness.showAgentHub).toHaveBeenCalledTimes(1);
-		expect(harness.setText).toHaveBeenCalledTimes(1);
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledTimes(1);
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
 	it("opens the Agent Hub for a collab guest", async () => {
@@ -40,6 +40,6 @@ describe("/subagents slash command", () => {
 
 		expect(harness.showStatus).not.toHaveBeenCalledWith("/subagents is host-only during a collab session");
 		expect(harness.showAgentHub).toHaveBeenCalledTimes(1);
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 });

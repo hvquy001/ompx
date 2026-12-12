@@ -12,6 +12,7 @@ import type { Settings } from "../config/settings";
 import type { HindsightSessionStateApi } from "../hindsight/state";
 import type { MnemopiSessionStateApi } from "../mnemopi/state";
 import type { AgentSession } from "../session/agent-session";
+import type { SessionManager } from "../session/session-manager";
 
 export type MemoryBackendId = "off" | "local" | "hindsight" | "mnemopi" | "sharpshooter";
 
@@ -128,12 +129,19 @@ export interface MemoryBackend {
 	 * Markdown injected as the system-prompt append section.
 	 * Returned on every prompt rebuild via `refreshBaseSystemPrompt()`.
 	 * `cwd` is the session's project directory and selects project-scoped memory.
+	 * `taskDepth` is the session's task recursion depth (0 or absent for a top-level
+	 * session). The first rebuild runs before `start`, so a backend whose instructions
+	 * differ for a subagent reads it here, not from its own session state.
+	 * `sessionManager` is passed by the first rebuild, which runs before `session` exists, so a
+	 * backend that records per-session state can resume it from the session file.
 	 */
 	buildDeveloperInstructions(
 		agentDir: string,
 		cwd: string,
 		settings: Settings,
 		session?: AgentSession,
+		taskDepth?: number,
+		sessionManager?: SessionManager,
 	): Promise<string | undefined>;
 
 	/** Wipe all persisted state for this backend (slash `/memory clear`). */
@@ -171,8 +179,9 @@ export interface MemoryBackend {
 	 * user-attributed conversation message — keeping volatile recall out of the
 	 * system prompt preserves provider prefix caches while the recall still
 	 * reaches the model and the persisted transcript — and calls `commit` once
-	 * delivery is validated. Return undefined for an ineligible or failed recall,
-	 * not an empty success.
+	 * delivery is validated. Return undefined when the turn should not count as
+	 * the first one (ineligible or cancelled); a context-less preparation consumes
+	 * the turn without delivering anything.
 	 */
 	beforeAgentStartPrompt?(
 		session: AgentSession,

@@ -6,7 +6,7 @@ import reviewFindingLessonSystemPrompt from "../prompts/stats/review-finding-les
 import reviewFindingLessonUserPrompt from "../prompts/stats/review-finding-lesson-user.md" with { type: "text" };
 import * as taskExecutor from "../task/executor";
 import type { AgentDefinition } from "../task/types";
-import type { AgentProgress, SingleResult } from "@oh-my-pi/pi-tui/tools/task";
+import type { AgentProgress, SingleResult } from "../task/task-details";
 
 const REVIEW_FINDING_LESSON_OUTPUT_SCHEMA = {
 	type: "object",

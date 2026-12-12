@@ -1,82 +1,46 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
-import { CompactionProgressComponent } from "@oh-my-pi/pi-coding-agent/modes/components/compaction-progress";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { describe, expect, it } from "bun:test";
+import { CompactionProgress } from "@oh-my-pi/pi-coding-agent/modes/components/compaction-progress";
+import { type WorkingSpec, workingMessage } from "../src/ui/dock/working";
 
-// Strip ANSI SGR escapes so assertions target the visible text the component emits.
-const ANSI = /\x1b\[[0-9;]*m/g;
-function plain(component: CompactionProgressComponent, width = 80): string {
-	return component.render(width).join("\n").replace(ANSI, "");
-}
-
-describe("CompactionProgressComponent", () => {
-	beforeAll(() => {
-		// The component pulls spinner frames + colors from the active theme.
-		initTheme();
-	});
-
-	afterEach(() => {
-		vi.restoreAllMocks();
-		vi.useRealTimers();
-	});
-
-	it("renders the label and an indeterminate bar with no percentage", () => {
-		const component = new CompactionProgressComponent("Auto-compacting context");
-		const line = plain(component);
-		expect(line).toContain("Auto-compacting context");
-		// Indeterminate bar => dotted placeholder, never a percentage.
-		expect(line).not.toContain("%");
-		expect(line).toContain("·");
-		component.stop();
+describe("CompactionProgress", () => {
+	it("labels the row with the base text and no token counter or percentage", () => {
+		const progress = new CompactionProgress("Auto-compacting context");
+		expect(progress.label()).toBe("Auto-compacting context");
 	});
 
 	it("shows the ~N tok counter only after a progress update with bytes>0", () => {
-		const component = new CompactionProgressComponent("Compacting");
-		// No streamed payload yet -> no token counter.
-		expect(plain(component)).not.toContain("tok");
-		component.update({ events: 1, bytes: 400, estTokens: 100 });
-		const line = plain(component);
-		expect(line).toContain("tok");
-		expect(line).toContain("100");
-		component.stop();
+		const progress = new CompactionProgress("Compacting");
+		expect(progress.label()).not.toContain("tok");
+		progress.update({ events: 1, bytes: 400, estTokens: 100 });
+		expect(progress.label()).toBe("Compacting · ~100 tok");
 	});
 
 	it("suppresses the token counter when an update carries zero bytes", () => {
-		const component = new CompactionProgressComponent("Compacting");
-		component.update({ events: 2, bytes: 0 });
-		expect(plain(component)).not.toContain("tok");
-		component.stop();
+		const progress = new CompactionProgress("Compacting");
+		progress.update({ events: 2, bytes: 0 });
+		expect(progress.label()).not.toContain("tok");
 	});
 
-	it("advances the m:ss timer as elapsed advances", () => {
-		const component = new CompactionProgressComponent("Compacting");
-		expect(plain(component)).toContain("0:00");
-		component.setElapsed(65_000);
-		expect(plain(component)).toContain("1:05");
-		component.stop();
+	it("falls back to bytes/4 when the provider gives no token estimate", () => {
+		const progress = new CompactionProgress("Compacting");
+		progress.update({ events: 1, bytes: 401 });
+		expect(progress.label()).toContain("~101 tok");
 	});
 
-	it("ticks the local timer every second even with no progress events", () => {
-		vi.useFakeTimers();
-		const component = new CompactionProgressComponent("Compacting");
-		component.start();
-		expect(plain(component)).toContain("0:00");
-		vi.advanceTimersByTime(3000);
-		const line = plain(component);
-		expect(line).not.toContain("0:00");
-		expect(line).toContain("0:03");
-		component.stop();
+	it("strips tabs from the label", () => {
+		expect(new CompactionProgress("a\tb").label()).not.toContain("\t");
 	});
 
-	it("stop() clears the interval so no further ticks fire and it does not throw", () => {
-		vi.useFakeTimers();
-		const component = new CompactionProgressComponent("Compacting");
-		component.start();
-		vi.advanceTimersByTime(2000);
-		const frozen = plain(component);
-		expect(frozen).toContain("0:02");
-		component.stop();
-		// After stop the timer is dead: advancing time must not tick or throw.
-		expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
-		expect(plain(component)).toBe(frozen);
+	it("is a live label the working row re-reads, ahead of the cancel hint", () => {
+		const progress = new CompactionProgress("Compacting context…");
+		const spec: WorkingSpec = {
+			label: progress.label,
+			startedAt: 0,
+			variant: { kind: "compaction" },
+			interruptKey: "escape",
+		};
+		expect(workingMessage(spec, 0, key => key)).toBe("Compacting context… (escape to cancel)");
+		progress.update({ events: 1, bytes: 400, estTokens: 100 });
+		expect(workingMessage(spec, 1000, key => key)).toBe("Compacting context… · ~100 tok (escape to cancel)");
 	});
 });

@@ -1,1 +1,1 @@
-[{{#if whole}}Full output{{else}}Images{{/if}} delivered in the matching <tool_result id={{jsonStringify toolCallId}} name={{jsonStringify toolName}}{{#if isError}} error="true"{{/if}}> prompt block]
+[{% if whole %}Full output{% else %}Images{% endif %} delivered in the matching <tool_result id={{ toolCallId | tojson }} name={{ toolName | tojson }}{% if isError %} error="true"{% endif %}> prompt block]

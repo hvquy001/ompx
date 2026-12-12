@@ -10,7 +10,7 @@
 
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { requireSupportedEffort } from "@oh-my-pi/pi-catalog/model-thinking";
-import { ANTHROPIC_THINKING, mapAnthropicToolChoice } from "../stream";
+import { ANTHROPIC_THINKING, mapAnthropicToolChoice, standardEffort } from "../stream";
 import type { Context, Model, ModelSpec, SimpleStreamOptions, ThinkingControlMode } from "../types";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { createProviderErrorMessage } from "./error-message";
@@ -81,7 +81,7 @@ export function streamOpenAIAnthropicShim(
 
 				const reasoningEffort =
 					options?.reasoning && model.reasoning && !options?.disableReasoning
-						? requireSupportedEffort(model, options.reasoning)
+						? standardEffort(requireSupportedEffort(model, options.reasoning))
 						: undefined;
 				const thinkingEnabled = reasoningEffort !== undefined;
 				const thinkingBudget =
@@ -109,6 +109,7 @@ export function streamOpenAIAnthropicShim(
 					onPayload: options?.onPayload,
 					onResponse: options?.onResponse,
 					onSseEvent: options?.onSseEvent,
+					onProviderRetry: options?.onProviderRetry,
 					fetch: options?.fetch,
 					thinkingEnabled,
 					thinkingBudgetTokens: thinkingBudget,
@@ -131,7 +132,7 @@ export function streamOpenAIAnthropicShim(
 						} as ModelSpec<"openai-completions">)
 					: model;
 
-				const reasoningEffort = options?.reasoning;
+				const reasoningEffort = standardEffort(options?.reasoning);
 				const innerStream = streamOpenAICompletions(openaiModel, context, {
 					apiKey,
 					temperature: options?.temperature,
@@ -153,6 +154,7 @@ export function streamOpenAIAnthropicShim(
 					onPayload: options?.onPayload,
 					onResponse: options?.onResponse,
 					onSseEvent: options?.onSseEvent,
+					onProviderRetry: options?.onProviderRetry,
 					fetch: options?.fetch,
 					reasoning: reasoningEffort,
 					toolChoice: options?.toolChoice,

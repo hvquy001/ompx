@@ -6,12 +6,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
 import { Settings } from "../config/settings";
-import {
-	createSessionWorktree,
-	inspectSessionWorktree,
-	removeSessionWorktree,
-	type SessionWorktree,
-} from "../session/session-worktree";
+import { createSessionWorktree, inspectSessionWorktree, removeSessionWorktree } from "../session/session-worktree";
+import type { SessionWorktree } from "../worktree/backend";
 import type { AgoraActor, AgoraChatMessage, AgoraEvent } from "./client";
 import type { AgoraDaemonDeps, DaemonHost } from "./daemon";
 import type { HostTurn } from "./session-host";

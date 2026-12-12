@@ -1,5 +1,6 @@
 /// <reference path="./bun-imports.d.ts" />
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { ImageContent, TextContent } from "@oh-my-pi/pi-ai";
 import type {
 	ContextEvent,
 	ExtensionAPI,
@@ -139,7 +140,6 @@ interface PersistPayloadInput {
 	policy: ContextPolicy;
 	source: ContextSource;
 	sourceUri?: string | null;
-	toolType: string;
 	recordId?: (sessionId: string, payloadHash: string) => string;
 }
 
@@ -527,7 +527,7 @@ async function persistPayload(
 	// otherwise) as the artifact, never the flattened `text` projection. The placeholder surfaces
 	// this artifact handle as the recall target, so a `[image:*]`-flattened artifact would silently
 	// drop the image bytes. `stored === text` for text-only payloads, so this is a no-op there.
-	const artifactId = existing?.artifactId ?? (await ctx.sessionManager.saveArtifact(input.stored, input.toolType));
+	const artifactId = existing?.artifactId ?? (await ctx.sessionManager.saveArtifact(input.stored));
 	const record = store.upsertRecord({
 		id,
 		sessionId: state.sessionId,
@@ -554,7 +554,11 @@ async function collectLargeToolResult(
 ): Promise<void> {
 	if (event.isError) return;
 	if (isContextGcInspectionTool(event.toolName)) return;
-	const persisted = payloadFromContent(event.content);
+	const persisted = payloadFromContent(
+		event.content.filter(
+			(block): block is TextContent | ImageContent => block.type === "text" || block.type === "image",
+		),
+	);
 	if (persisted.text.length === 0) return;
 	if (estimateTokens(persisted.text) < LARGE_TOOL_RESULT_TOKENS) return;
 	const classification = classifyContextSurface({ toolName: event.toolName, input: event.input });
@@ -568,7 +572,6 @@ async function collectLargeToolResult(
 		kind: classification.kind,
 		policy: classification.policy,
 		source: { toolName: event.toolName, toolCallId: event.toolCallId },
-		toolType: `context-gc-${event.toolName}`,
 		recordId: (sessionId, payloadHash) => `tool:${sessionId}:${event.toolCallId}:${payloadHash}`,
 	});
 	if (needsCandidateDelta(state, stored.record, stored.created)) appendDelta(pi, stored.record);
@@ -694,7 +697,6 @@ async function inventoryLargeCustomMessages(
 			kind: "custom_tool_output",
 			policy: "candidate",
 			source,
-			toolType: "context-gc-custom-message",
 			// Per-occurrence id off the stable entry id when resolvable, else hash-only fallback.
 			recordId: (sessionId, hash) =>
 				entryId ? `custom:${sessionId}:${entryId}:${hash}` : `custom:${sessionId}:${customType}:${hash}`,
@@ -733,7 +735,6 @@ async function inventoryLargeFileMentionMessages(
 			policy: "candidate",
 			source,
 			sourceUri: paths,
-			toolType: "context-gc-file-mention",
 			// Per-occurrence id off the stable entry id when resolvable, else hash-only fallback.
 			recordId: (sessionId, hash) =>
 				entryId ? `file-mention:${sessionId}:${entryId}:${hash}` : `file-mention:${sessionId}:${hash}`,
@@ -778,7 +779,6 @@ async function inventoryLargeExecutionMessages(
 			kind,
 			policy: "candidate",
 			source,
-			toolType: `context-gc-${prefix}-execution`,
 			// Per-occurrence id off the stable entry id when resolvable, else hash-only fallback.
 			recordId: (sessionId, hash) =>
 				entryId ? `${prefix}:${sessionId}:${entryId}:${hash}` : `${prefix}:${sessionId}:${hash}`,

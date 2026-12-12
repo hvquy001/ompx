@@ -12,6 +12,6 @@ Bare `*.ts` matches any depth; `dir/*.ts` matches direct children only; use `dir
 
 <critical>
 - MUST use built-in `grep` for content search. NEVER shell out to `grep`, `rg`, `ripgrep`, `ag`, `ack`, `git grep`, `awk`, or `sed`-for-search.
-{{#if hasFind}}- Behavior or unknown symbol → `find`; exact text/regex → `grep`.{{/if}}
-{{#if eagerDelegation}}- Open-ended multi-round search MUST use {{#if scoutAvailable}}Task + scout{{else}}Task{{/if}}, not chained calls.{{/if}}
+{% if hasFind %}- Behavior or unknown symbol → `find`; exact text/regex → `grep`.{% endif %}
+{% if eagerDelegation %}- Open-ended multi-round search MUST use {% if scoutAvailable %}Task + scout{% else %}Task{% endif %}, not chained calls.{% endif %}
 </critical>

@@ -96,7 +96,7 @@ describe("parseArgs — workspace flags", () => {
 	});
 
 	test("--add-dir is repeatable and order-preserving", () => {
-		expect(parseArgs(["--add-dir", "/a", "--add-dir", "/b"]).addDirs).toEqual(["/a", "/b"]);
+		expect(parseArgs(["--add-dir", "/a", "--add-dir", "/b"]).addDir).toEqual(["/a", "/b"]);
 	});
 
 	test("--sandbox-add-dir is consumed as a sandbox-only relaunch allowlist", () => {
@@ -316,8 +316,6 @@ describe("session resume — workspace roots", () => {
 			const sessionDir = path.join(dir, "sessions");
 			const model = getBundledModel("openai", "gpt-4o-mini");
 			const firstSettings = Settings.isolated({
-				"async.enabled": false,
-				"bash.autoBackground.enabled": false,
 				"bashInterceptor.enabled": false,
 			});
 			const firstManager = SessionManager.create(be, sessionDir);
@@ -373,8 +371,7 @@ describe("session resume — workspace roots", () => {
 
 			const resumedManager = await SessionManager.open(sessionFile!, sessionDir);
 			const resumedSettings = Settings.isolated({
-				"async.enabled": false,
-				"bash.autoBackground.enabled": false,
+				"autonomy.stopGate": false,
 				"bashInterceptor.enabled": false,
 				// This resume test asserts workspace-root tool routing only. The
 				// advisor done gate intentionally adds a QA-reminder continuation after

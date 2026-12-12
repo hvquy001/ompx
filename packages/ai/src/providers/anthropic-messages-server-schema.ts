@@ -272,12 +272,6 @@ export const anthropicMessagesRequestSchema = type({
 	"safeguards?": "unknown[]",
 });
 
-/**
- * Public types are sourced from the upstream Anthropic SDK so the gateway
- * stays in lock-step with the canonical API surface; the schemas above are
- * runtime validators for the subset we actually accept.
- */
-export type AnthropicMessagesRequest = MessageCreateParams;
 export type AnthropicSystem = MessageCreateParams["system"];
 export type AnthropicMessage = MessageParam;
 export type AnthropicUserContentBlock = ContentBlockParam;

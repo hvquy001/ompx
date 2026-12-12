@@ -1,9 +1,5 @@
 {
 	"extends": "../tsconfig.workspace.json",
-	"include": [
-		"src",
-		"test",
-		"scripts"
-	],
-	"exclude": ["src/product-preview/client/canvas-app.tsx"]
+	"include": ["src", "test", "scripts", "examples"],
+	"exclude": ["src/product-preview/client/canvas-app.tsx", "examples/extensions/with-deps"]
 }

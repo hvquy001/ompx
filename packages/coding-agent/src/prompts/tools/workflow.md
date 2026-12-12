@@ -8,7 +8,7 @@ Use this tool when the user explicitly asks to run/orchestrate/fan out a concret
 
 - `script`: inline JS workflow (see format below).
 - `scriptPath`: path to a persisted script (overrides `script`) — used to resume/iterate.
-- `name`: a saved/bundled workflow to run.{{#if namedWorkflows}} Available: {{namedWorkflows}}.{{/if}}
+- `name`: a saved/bundled workflow to run.{% if namedWorkflows %} Available: {{namedWorkflows}}.{% endif %}
 - `args`: value exposed to the script as the `args` global.
 - `resumeFromRunId`: resume a prior run; the longest unchanged prefix of `agent()` calls returns cached results.
 

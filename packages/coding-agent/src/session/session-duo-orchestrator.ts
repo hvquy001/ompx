@@ -22,7 +22,7 @@ import { detectPlanningNeeded } from "../duo/takeover-signals";
 import { ORCHESTRATOR_MODE_ACTIVE_TOOL_NAMES, type OrchestratorModeState } from "../orchestrator-mode/state";
 import type { PlanModeState } from "../plan-mode/state";
 import { isWorkPhase, type PromptSignals, type TurnSignals, type WorkPhase } from "../signals/index";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import { cfgDuoMode, cfgDuoOrchestrator, cfgDuoPhaseSwitchMinConfidence } from "../duo/settings";
 import { cfgRetryFallbackChains } from "./settings";
 import { cfgSignalsStuckThreshold } from "../signals/settings";

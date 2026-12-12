@@ -7,19 +7,19 @@ import * as crashReports from "@oh-my-pi/pi-utils";
 function createRuntimeHarness() {
 	const clearCrashReportBanner = vi.fn();
 	const clearPinnedError = vi.fn();
-	const setText = vi.fn();
+	const clearDraft = vi.fn();
 	const showStatus = vi.fn();
 	const ctx = {
 		clearCrashReportBanner,
 		clearPinnedError,
-		editor: { setText } as unknown as InteractiveModeContext["editor"],
+		composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
 		showStatus,
 	} as unknown as InteractiveModeContext;
 
 	return {
 		clearCrashReportBanner,
 		clearPinnedError,
-		setText,
+		clearDraft,
 		showStatus,
 		runtime: { ctx },
 	};
@@ -56,7 +56,7 @@ describe("/crash slash command", () => {
 		expect(harness.showStatus).toHaveBeenCalledWith(
 			"Newest crash\nCrash report: ~/.omp/crash reports/latest report.log\nUse /crash dismiss to dismiss unread reports.",
 		);
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 		expect(markSeen).not.toHaveBeenCalled();
 	});
 
@@ -78,7 +78,7 @@ describe("/crash slash command", () => {
 		expect(markSeen).toHaveBeenCalledTimes(1);
 		expect(harness.clearCrashReportBanner).toHaveBeenCalledTimes(1);
 		expect(harness.clearPinnedError).not.toHaveBeenCalled();
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 		expect(harness.showStatus).toHaveBeenCalledWith("Unread crash reports dismissed.");
 	});
 
@@ -89,7 +89,7 @@ describe("/crash slash command", () => {
 		expect(await executeBuiltinSlashCommand("/crash later", harness.runtime)).toBe(true);
 
 		expect(harness.showStatus).toHaveBeenCalledWith("Usage: /crash [dismiss]");
-		expect(harness.setText).toHaveBeenCalledWith("");
+		expect(harness.clearDraft).toHaveBeenCalledWith({ recall: false });
 		expect(markSeen).not.toHaveBeenCalled();
 	});
 });

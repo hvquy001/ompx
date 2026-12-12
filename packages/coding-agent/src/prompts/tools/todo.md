@@ -1,4 +1,11 @@
+
 **Tasks: verbatim content strings, NEVER auto-generated IDs; no "task-1"/"task-N". Pass content in `task`.**
+
+Params: `op` plus `list`, `items`, `task`, `phase` only (no `tasks` field). Examples:
+- `{"op":"init","list":[{"phase":"Investigate","items":["Read config","Reproduce bug"]},{"phase":"Fix","items":["Patch parser"]}]}`
+- `{"op":"init","items":["Read config","Patch parser"]}`
+- `{"op":"done","task":"Read config"}`
+`task` is a task's verbatim text string (or array of them), NEVER a list index (1) or generated ID (task-1).
 
 Tasks are identified by verbatim content, never generated IDs such as `task-1`; keep unique, stable task and phase names. If exact text is lost, use `view`, never guess.
 Before work, initialize for 3+ steps, requested task sets, or new instructions. List every user item separately; never omit leftovers or track them from memory.

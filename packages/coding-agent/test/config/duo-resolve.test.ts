@@ -8,7 +8,7 @@ import { applyModelOverride } from "../../src/config/model-patch";
 import type { ModelRegistry } from "../../src/config/model-registry";
 import { resolveDuoConfig } from "../../src/config/model-resolver";
 import { Settings } from "../../src/config/settings";
-import { AUTO_THINKING } from "@oh-my-pi/pi-tui/thinking";
+import { AUTO_THINKING } from "../../src/thinking/levels";
 import { cfgCompaction } from "../../src/session/context-settings";
 
 function anthropicModel(id: string): Model {
