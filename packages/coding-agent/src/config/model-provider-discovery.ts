@@ -3,6 +3,7 @@ import type { Api, Model } from "@oh-my-pi/pi-ai/types";
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { ModelResolutionSource } from "@oh-my-pi/pi-catalog/model-manager";
 import { MODELS_DEV_CATALOG_PROVIDER_IDS, PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models";
+import { logger } from "@oh-my-pi/pi-utils";
 import type { AuthStorage, OAuthCredential } from "../session/auth-storage";
 
 /**
@@ -150,22 +151,28 @@ export function getOAuthCredentialsForProvider(authStorage: AuthStorage, provide
  * `resolvedAccessToken` is the token the discovery preflight resolved; it is
  * appended when it belongs to no stored account (runtime or env credential).
  *
- * Returns `null` when any stored account fails to resolve (e.g. a transient
- * refresh failure): both managers are authoritative, so unioning only the
- * accounts that resolved would cache a partial catalog and hide the failed
- * account's models for the cache TTL. Aborting keeps the previous/bundled
- * catalog instead.
+ * An account whose credential cannot be resolved (refresh failed, disabled, or
+ * revoked) is skipped: no request can be sent through it, so its models are not
+ * usable anyway, and aborting would let one broken login freeze discovery on a
+ * stale catalog indefinitely.
  */
 export async function resolveOAuthDiscoveryAccounts(
 	authStorage: AuthStorage,
 	provider: string,
 	resolvedAccessToken: string,
-): Promise<OAuthAccess[] | null> {
+): Promise<OAuthAccess[]> {
 	const accesses = await authStorage.oauth.accessAll(provider);
 	const accounts: OAuthAccess[] = [];
 	for (const access of accesses) {
-		if (!access.ok) return null;
-		accounts.push(access);
+		if (access.ok) {
+			accounts.push(access);
+			continue;
+		}
+		logger.warn("Model discovery skipped an OAuth account it could not resolve", {
+			provider,
+			credentialId: access.credentialId,
+			error: access.error,
+		});
 	}
 	if (!accounts.some(account => account.accessToken === resolvedAccessToken)) {
 		const matchingCredential = getOAuthCredentialsForProvider(authStorage, provider).find(

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed Codex and Antigravity model discovery freezing on a stale model list when one stored login cannot refresh; discovery now skips that account, so models such as GPT-6.3 Astra from the other accounts appear
 - Fixed large `--mode json` output writing one stdout record at a time; queued records are now batched while still flushing every record before exit
 - Fixed Antigravity CLI rejecting every request with `400 INVALID_ARGUMENT` because the `browser_use` tool's `pending_safety_checks` array had no item type
 - Fixed Antigravity CLI requests failing with `429 RESOURCE_EXHAUSTED` on every turn: system prompt and tool-doc lines that Google's endpoint rejects are reworded

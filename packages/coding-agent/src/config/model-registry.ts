@@ -3021,13 +3021,11 @@ export class ModelRegistry {
 								"google-antigravity",
 								oauthToken,
 							);
-							return (
-								accounts?.map(account => ({
-									accessToken: account.accessToken,
-									accountKey: oauthAccountKey(account),
-									projectId: account.projectId,
-								})) ?? null
-							);
+							return accounts.map(account => ({
+								accessToken: account.accessToken,
+								accountKey: oauthAccountKey(account),
+								projectId: account.projectId,
+							}));
 						},
 						endpoint: this.#descriptorBaseUrl("google-antigravity"),
 						fetch: this.#fetch,
