@@ -391,7 +391,7 @@ describe("openai-responses usage attribution", () => {
 			api: "openai-codex-responses",
 			provider: "openai-codex",
 			model: "gpt-6-sol",
-			usage: emptyUsage(),
+			usage: blankUsage(),
 			stopReason: "stop",
 			timestamp: 0,
 		};
