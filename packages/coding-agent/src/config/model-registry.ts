@@ -1097,7 +1097,15 @@ export class ModelRegistry {
 			this.authStorage.keys.setResolver(resolveConfigValue);
 			// Logins join the pool after discovery ran: a new `/login`, or the logins an
 			// extension's credential source lends, which list seconds after startup discovery.
-			this.authStorage.credentials.onGeneration(() => this.#queueAccountCoverageCheck());
+			// The pool outlives registries built over it (the auth-gateway rebuilds one on
+			// every credential change), so the listener must not keep a discarded registry
+			// alive: it holds a weak reference and drops itself once the registry is gone.
+			const registry = new WeakRef(this);
+			const unsubscribe = this.authStorage.credentials.onGeneration(() => {
+				const live = registry.deref();
+				if (live) live.#queueAccountCoverageCheck();
+				else unsubscribe();
+			});
 		}
 		// Load config and cache-backed layers synchronously in the constructor.
 		this.#loadModels();
