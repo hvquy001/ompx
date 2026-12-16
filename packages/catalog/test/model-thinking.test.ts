@@ -495,6 +495,18 @@ describe("thinking-related compat", () => {
 });
 
 describe("Gemini 4", () => {
+	it("resolves the Antigravity effort ladder without overriding Neon's high starting level", () => {
+		for (const [id, level] of [
+			["gemini-4-neon", Effort.High],
+			["gemini-4-hydrogen", Effort.Medium],
+		] as const) {
+			const model = mk(id, "antigravity-acp", "antigravity-cli", { reasoning: true });
+			expect(model.thinking?.mode).toBe("effort");
+			expect(getSupportedEfforts(model)).toEqual(efforts("low medium high xhigh"));
+			expect(model.thinking?.defaultLevel).toBe(level);
+		}
+	});
+
 	it("drives every line with its thinkingLevel ladder on direct Google transports, whatever discovery says", () => {
 		// Google documents LOW/MEDIUM/HIGH: thinkingBudget and THINKING_LEVEL_MINIMAL both 400.
 		for (const id of ["gemini-4-argon", "gemini-4-argon-cyber-permissive", "gemini-4-hydrogen", "gemini-4-neon"]) {

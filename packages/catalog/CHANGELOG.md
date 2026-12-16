@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed a crash when switching to Gemini 4 Neon on Antigravity CLI.
+
 ## [1.11.11] - 2026-12-16
 
 ### Added

@@ -137,14 +137,14 @@ describe("generated model policies", () => {
 			spec("gpt-5.6", "openai-responses", "openrouter"),
 			{ "compat.reasoningDisableMode": "openrouter-enabled-false", "cost.longContext": undefined },
 		],
-		// GPT-5.6 Codex-transport windows floor at 1M (openai/codex#38917); the registry's 272K Daybreak alias and the API entry stay.
+		// The fork's subscription pin overrides the upstream 1M floor, not direct OpenAI.
 		...["gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"].map(
 			id =>
-				[`floors Codex ${id} at 1M`, codex(id, { contextWindow: 272_000 }), { contextWindow: 1_000_000 }] as [
-					string,
-					ModelSpec<Api>,
-					Record<string, unknown>,
-				],
+				[
+					`applies the Codex 372K pin to ${id}`,
+					codex(id, { contextWindow: 272_000 }),
+					{ contextWindow: 372_000 },
+				] as [string, ModelSpec<Api>, Record<string, unknown>],
 		),
 		[
 			"keeps the first-party GPT-5.6 Sol window",

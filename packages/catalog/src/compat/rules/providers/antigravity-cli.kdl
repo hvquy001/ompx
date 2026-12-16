@@ -97,7 +97,7 @@ provider "antigravity-cli" {
 		thinking-efforts "low" "medium" "high"
 		thinking-default-level "medium"
 	}
-	models "gemini-4-hydrogen" "gemini-4-neon" {
+	models "gemini-4-hydrogen" {
 		thinking-mode "effort"
 		thinking-efforts "low" "medium" "high" "xhigh"
 		thinking-default-level "medium"

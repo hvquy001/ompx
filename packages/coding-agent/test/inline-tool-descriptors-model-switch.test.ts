@@ -92,9 +92,16 @@ describe("inline tool descriptors across model switches", () => {
 	// A prewalk handoff switches models between turns of one run, without a new prompt. The request after the
 	// switch must follow the new model's pruning, or Bedrock rejects the tools for empty descriptions.
 	it("sends required tool descriptions to the model a prewalk handoff lands on mid-run", async () => {
-		const session = await start(Settings.isolated({ inlineToolDescriptors: "auto", "compaction.enabled": false }), {
-			toolNames: ["read", "write"],
-		});
+		const session = await start(
+			Settings.isolated({
+				inlineToolDescriptors: "auto",
+				"compaction.enabled": false,
+				"autonomy.stopGate": false,
+				"advisor.enabled": false,
+				"duo.mode": "off",
+			}),
+			{ toolNames: ["read", "write"] },
+		);
 		const mock = createMockModel();
 		const sent: Array<[string, string | undefined]> = [];
 		session.agent.streamFn = (model, context, options) => {
