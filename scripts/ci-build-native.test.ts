@@ -7,12 +7,7 @@ describe("ci native target resolution", () => {
 		{
 			name: "linux x64 baseline",
 			env: { TARGET_PLATFORM: "linux", TARGET_ARCH: "x64", TARGET_VARIANTS: "baseline" },
-			targets: ["linux-x64-baseline"],
-		},
-		{
-			name: "linux x64 modern",
-			env: { TARGET_PLATFORM: "linux", TARGET_ARCH: "x64", TARGET_VARIANTS: "modern" },
-			targets: ["linux-x64-modern"],
+			targets: ["linux-x64"],
 		},
 		{
 			name: "linux arm64",
@@ -27,7 +22,7 @@ describe("ci native target resolution", () => {
 				TARGET_VARIANTS: "baseline",
 				LIBC: "musl",
 			},
-			targets: ["linux-musl-x64-baseline"],
+			targets: ["linux-musl-x64"],
 		},
 		{
 			name: "linux musl arm64",
@@ -37,7 +32,7 @@ describe("ci native target resolution", () => {
 		{
 			name: "darwin x64 baseline",
 			env: { TARGET_PLATFORM: "darwin", TARGET_ARCH: "x64", TARGET_VARIANTS: "baseline" },
-			targets: ["darwin-x64-baseline"],
+			targets: ["darwin-x64"],
 		},
 		{
 			name: "darwin arm64",
@@ -47,7 +42,7 @@ describe("ci native target resolution", () => {
 		{
 			name: "win32 x64 baseline",
 			env: { TARGET_PLATFORM: "win32", TARGET_ARCH: "x64", TARGET_VARIANTS: "baseline" },
-			targets: ["win32-x64-baseline"],
+			targets: ["win32-x64"],
 		},
 	] as const;
 
@@ -57,14 +52,14 @@ describe("ci native target resolution", () => {
 		});
 	}
 
-	it("resolves disjoint x64 variants together", () => {
-		expect(
+	it("rejects a second x64 variant instead of overwriting the baseline artifact", () => {
+		expect(() =>
 			resolveNativeTargets({
 				TARGET_PLATFORM: "linux",
 				TARGET_ARCH: "x64",
 				TARGET_VARIANTS: "baseline modern",
 			}),
-		).toEqual(["linux-x64-baseline", "linux-x64-modern"]);
+		).toThrow(/only baseline/);
 	});
 
 	it("rejects an unmappable platform and architecture pair with the received environment", () => {

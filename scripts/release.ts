@@ -469,9 +469,9 @@ async function cmdRelease(versionOrBump: string, signing: SigningMode | undefine
 		console.log("Skipping CHANGELOGs for canary release.\n");
 	} else {
 		console.log("Updating CHANGELOGs...");
-		// Let the fixer resolve its own baseline rather than using a reachable
-		// upstream tag from the fork's merged history.
-		const fixResult = await runChangelogFixer({});
+		// Merged upstream tags and rewrite baselines do not describe OMPx releases.
+		// Normalize Unreleased without promoting or collapsing already published history.
+		const fixResult = await runChangelogFixer({ since: "HEAD", maxBytes: Number.POSITIVE_INFINITY });
 		for (const fixed of fixResult.changedFiles) {
 			console.log(
 				`  Fixed ${fixed.path}: ${fixed.promotedItems} promoted, ` +

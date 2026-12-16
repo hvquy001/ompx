@@ -93,9 +93,8 @@ export function resolveNativeTargets(env: NativeBuildEnvironment): string[] {
 	}
 
 	if (platform === "linux" && arch === "x64") {
-		requireOnlyVariants(env, variants, libc === "musl" ? ["baseline"] : ["baseline", "modern"]);
-		if (libc === "musl") return [requireKnownAddonTarget(env, "linux-musl-x64-baseline")];
-		return variants.map(variant => requireKnownAddonTarget(env, `linux-x64-${variant}`));
+		requireOnlyVariants(env, variants, ["baseline"]);
+		return [requireKnownAddonTarget(env, libc === "musl" ? "linux-musl-x64" : "linux-x64")];
 	}
 	if (platform === "linux" && arch === "arm64") {
 		requireNoVariants(env, variants);
@@ -103,7 +102,7 @@ export function resolveNativeTargets(env: NativeBuildEnvironment): string[] {
 	}
 	if (platform === "darwin" && arch === "x64") {
 		requireOnlyVariants(env, variants, ["baseline"]);
-		return [requireKnownAddonTarget(env, "darwin-x64-baseline")];
+		return [requireKnownAddonTarget(env, "darwin-x64")];
 	}
 	if (platform === "darwin" && arch === "arm64") {
 		requireNoVariants(env, variants);
@@ -111,7 +110,7 @@ export function resolveNativeTargets(env: NativeBuildEnvironment): string[] {
 	}
 	if (platform === "win32" && arch === "x64") {
 		requireOnlyVariants(env, variants, ["baseline"]);
-		return [requireKnownAddonTarget(env, "win32-x64-baseline")];
+		return [requireKnownAddonTarget(env, "win32-x64")];
 	}
 	cannotMapNativeTarget(env, `unsupported platform/arch pair "${platform}/${arch}"`);
 }

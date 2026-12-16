@@ -162,7 +162,6 @@ jobs:
          linux-x64-run-id: ${{ steps.find.outputs.linux-x64-run-id }}
          cross-platform-run-id: ${{ steps.find.outputs.cross-platform-run-id }}
          linux-x64-baseline-run-id: ${{ steps.find.outputs.linux-x64-baseline-run-id }}
-         linux-x64-modern-run-id: ${{ steps.find.outputs.linux-x64-modern-run-id }}
          linux-musl-x64-baseline-run-id: ${{ steps.find.outputs.linux-musl-x64-baseline-run-id }}
          darwin-arm64-run-id: ${{ steps.find.outputs.darwin-arm64-run-id }}
          win32-x64-baseline-run-id: ${{ steps.find.outputs.win32-x64-baseline-run-id }}
@@ -189,7 +188,7 @@ jobs:
            run: |
               set -euo pipefail
               hash="${{ steps.compute.outputs.source-hash }}"
-              keys=(linux-x64-baseline linux-x64-modern linux-musl-x64-baseline darwin-arm64 win32-x64-baseline)
+              keys=(linux-x64-baseline linux-musl-x64-baseline darwin-arm64 win32-x64-baseline)
               declare -A trusted=()
               # An artifact is trusted only when it came from a CI push run whose
               # exact head SHA is reachable from main.
@@ -415,16 +414,14 @@ jobs:
          - name: Rustfmt
            run: bazelisk --bazelrc="${{ steps.cache.outputs.rc }}" build --config=rustfmt //crates/...
 
-   # Linux x64 baseline is what TS tests and the default shipped addon need.
-   # Modern is a separate AVX2 artifact; a cache miss there must not cancel
-   # tests or make download-artifact look for a file that was never uploaded.
+   # TS tests and shipping binaries share the single Bazel Linux x64 addon.
    native_linux_x64:
       name: "Native: Linux x64 (baseline)"
       needs: [release_metadata, native_artifact_lookup]
       if: ${{ needs.release_metadata.outputs.is-companion != 'true' && (needs.release_metadata.outputs.is-release == 'true' || needs.native_artifact_lookup.outputs.linux-x64-run-id == '') }}
       runs-on: ubuntu-22.04
       # The upstream v17.3.4 sync adds the `pdf-inspector` crate, so a
-      # cold-sccache baseline build no longer fits in 30m (modern needs ~19m).
+      # cold-sccache baseline build no longer fits in 30m.
       timeout-minutes: 50
       steps:
          - uses: actions/checkout@v4
@@ -478,42 +475,6 @@ jobs:
               rust_checks: "true"
               rust_checks_only: "true"
               skip_validation: ${{ needs.release_metadata.outputs.is-release }}
-
-   native_linux_x64_modern:
-      name: "Native: Linux x64 (modern)"
-      needs: [release_metadata, native_artifact_lookup]
-      if: ${{ needs.release_metadata.outputs.is-companion != 'true' && (needs.release_metadata.outputs.is-release == 'true' || needs.native_artifact_lookup.outputs.linux-x64-run-id == '') }}
-      runs-on: ubuntu-22.04
-      # Same `pdf-inspector` cost as the baseline job; 25m left no headroom.
-      timeout-minutes: 40
-      steps:
-         - uses: actions/checkout@v4
-         - name: Download trusted Linux x64 modern native artifact
-           if: ${{ needs.native_artifact_lookup.outputs.linux-x64-modern-run-id != '' }}
-           uses: actions/download-artifact@v4
-           with:
-              name: pi-natives-linux-x64-modern-h${{ needs.native_artifact_lookup.outputs.source-hash }}
-              path: packages/natives/native
-              run-id: ${{ needs.native_artifact_lookup.outputs.linux-x64-modern-run-id }}
-              github-token: ${{ secrets.GITHUB_TOKEN }}
-         - name: Stage Linux x64 modern native artifact for this run
-           if: ${{ needs.native_artifact_lookup.outputs.linux-x64-modern-run-id != '' }}
-           uses: actions/upload-artifact@v4
-           with:
-              name: pi-natives-linux-x64-modern-h${{ needs.native_artifact_lookup.outputs.source-hash }}
-              path: packages/natives/native/pi_natives.linux-x64*.node
-              if-no-files-found: error
-         - uses: ./.github/actions/build-native
-           if: ${{ needs.native_artifact_lookup.outputs.linux-x64-modern-run-id == '' }}
-           with:
-              hash: ${{ needs.native_artifact_lookup.outputs.source-hash }}
-              platform: linux
-              arch: x64
-              variant: modern
-              glibc: ${{ env.GLIBC_FLOOR }}
-              skip_validation: ${{ needs.release_metadata.outputs.is-release }}
-              save_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-
 
    # Pre-warm the cross-platform native build cache on `main`, in addition to
    # building the artifacts that ship in releases. Skipped on main when
@@ -921,7 +882,7 @@ jobs:
       name: Release validation gate
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
          needs.native_linux_x64.result == 'success' &&
-         needs.native_linux_x64_modern.result == 'success' &&
+         needs.rust_validate.result == 'success' &&
          needs.native_cross_platform_musl.result == 'success' &&
          needs.native_cross_platform_win32.result == 'success' &&
          needs.native_cross_platform_macos.result == 'success' &&
@@ -937,7 +898,7 @@ jobs:
          (needs.check.result == 'success' || needs.check.result == 'skipped') &&
          needs.security.result == 'success' &&
          needs.bazel_lock.result == 'success' }}
-      needs: [release_metadata, release_base, check, bazel_lock, native_linux_x64, native_linux_x64_modern, native_cross_platform_musl, native_cross_platform_win32, native_cross_platform_macos, test_workspace, test_coding_agent_singleton, test_ts_native, test_coding_agent_ui, test_coding_agent_runtime, test_coding_agent_native, test_smoke, install_methods, security, native_artifact_lookup]
+      needs: [release_metadata, release_base, check, bazel_lock, native_linux_x64, rust_validate, native_cross_platform_musl, native_cross_platform_win32, native_cross_platform_macos, test_workspace, test_coding_agent_singleton, test_ts_native, test_coding_agent_ui, test_coding_agent_runtime, test_coding_agent_native, test_smoke, install_methods, security, native_artifact_lookup]
       runs-on: ubuntu-22.04
       steps:
          - uses: actions/checkout@v4
@@ -954,7 +915,7 @@ jobs:
       name: "Release binary: ${{ matrix.target_id }}"
       if: ${{ needs.release_metadata.outputs.is-release == 'true' && !cancelled() &&
          needs.native_linux_x64.result == 'success' &&
-         needs.native_linux_x64_modern.result == 'success' &&
+         needs.rust_validate.result == 'success' &&
          needs.native_cross_platform_musl.result == 'success' &&
          needs.native_cross_platform_win32.result == 'success' &&
          needs.native_cross_platform_macos.result == 'success' &&
@@ -970,7 +931,7 @@ jobs:
          (needs.check.result == 'success' || needs.check.result == 'skipped') &&
          needs.security.result == 'success' &&
          needs.bazel_lock.result == 'success' }}
-      needs: [release_metadata, release_base, check, bazel_lock, native_linux_x64, native_linux_x64_modern, native_cross_platform_musl, native_cross_platform_win32, native_cross_platform_macos, test_workspace, test_coding_agent_singleton, test_ts_native, test_coding_agent_ui, test_coding_agent_runtime, test_coding_agent_native, test_smoke, install_methods, security, native_artifact_lookup]
+      needs: [release_metadata, release_base, check, bazel_lock, native_linux_x64, rust_validate, native_cross_platform_musl, native_cross_platform_win32, native_cross_platform_macos, test_workspace, test_coding_agent_singleton, test_ts_native, test_coding_agent_ui, test_coding_agent_runtime, test_coding_agent_native, test_smoke, install_methods, security, native_artifact_lookup]
       strategy:
          fail-fast: false
          matrix:
