@@ -351,8 +351,8 @@ jobs:
            run: timeout --kill-after=30s 8m bun run ci:check:full
          - name: Build collab web
            run: bun run collab:web:build
-         - name: Build pi-vcs crate
-           run: cargo build --locked -p pi-vcs
+         - name: Build omp-vcs crate
+           run: cargo build --locked -p omp-vcs
 
    # MODULE.bazel.lock caches the crate_universe extension result. Check its
    # source hashes on hosted runners and surface stale lockfiles early.
@@ -377,6 +377,43 @@ jobs:
            with:
               name: MODULE.bazel.lock
               path: MODULE.bazel.lock
+
+   # Clippy and rustfmt through Bazel, mirroring upstream's rust_validate on a
+   # GitHub-hosted runner. Scope mirrors `cargo clippy --workspace` with the
+   # strict/default split: crates with `[lints] workspace = true` get the
+   # workspace policy; omp-builtins (ported uutils/jaq code) keeps its manifest
+   # allows. `gen-clippy-bazelrc.ts --check` requires every opted-in target to
+   # be scheduled by these queries.
+   rust_validate:
+      name: Clippy & rustfmt (bazel)
+      if: github.event_name != 'pull_request'
+      runs-on: ubuntu-22.04
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@v4
+         - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+           with:
+              bun-version: 1.4.5
+         - name: Install Bazelisk on hosted runner
+           run: command -v bazelisk || npm install -g @bazel/bazelisk
+         - id: cache
+           uses: ./.github/actions/bazel-cache
+           with:
+              scope: clippy-linux-x64
+         - name: Clippy (workspace lint policy on opted-in crates)
+           run: |
+              bazelisk query "kind('rust_library|rust_shared_library|rust_binary', //crates/ast/... + //crates/diff/... + //crates/edit/... + //crates/iso/... + //crates/natives/... + //crates/shell/... + //crates/vcs/... + //crates/voice/... + //crates/xfs/...)" \
+                | xargs bazelisk --bazelrc="${{ steps.cache.outputs.rc }}" build --config=clippy-strict --
+         - name: Clippy (default lints elsewhere)
+           run: |
+              bazelisk query "kind('rust_library|rust_shared_library', //crates/... - (//crates/ast/... + //crates/diff/... + //crates/edit/... + //crates/iso/... + //crates/natives/... + //crates/shell/... + //crates/vcs/... + //crates/voice/... + //crates/xfs/...) - //crates/builtins/...)" \
+                | xargs bazelisk --bazelrc="${{ steps.cache.outputs.rc }}" build --config=clippy --
+         - name: Clippy (manifest allows on ported omp-builtins)
+           run: |
+              bazelisk query "kind('rust_library|rust_shared_library', //crates/builtins/...)" \
+                | xargs bazelisk --bazelrc="${{ steps.cache.outputs.rc }}" build --config=clippy-ported --
+         - name: Rustfmt
+           run: bazelisk --bazelrc="${{ steps.cache.outputs.rc }}" build --config=rustfmt //crates/...
 
    # Linux x64 baseline is what TS tests and the default shipped addon need.
    # Modern is a separate AVX2 artifact; a cache miss there must not cancel
