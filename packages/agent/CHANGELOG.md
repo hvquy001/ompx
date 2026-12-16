@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.11.11] - 2026-12-16
+
 ### Added
 
 - `ThinkingLevel.Persistent` selects long-running reasoning on models that offer it.

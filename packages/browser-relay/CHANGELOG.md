@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.11.11] - 2026-12-16
+
 ### Added
 
 - Use `/fast` and `/ultrafast` in panel-owned chats to toggle speed, or add `on` or `off` to set it explicitly.

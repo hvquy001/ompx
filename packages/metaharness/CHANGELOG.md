@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.11.11] - 2026-12-16
+
 ### Fixed
 
 - `bench:tb` default flash pool no longer includes models OpenRouter retired (`tencent/hy3`, `poolside/laguna-s-2.1`); it now runs `tencent/hy4-flash` instead
