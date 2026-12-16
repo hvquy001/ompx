@@ -488,15 +488,16 @@ async function cmdRelease(versionOrBump: string, signing: SigningMode | undefine
 		// Never lowered: the floor starts at the first release with a signed manifest.
 		// Only a release whose signed manifest is actually served counts: a tag whose
 		// publish failed would refuse every install of what the service still answers.
+		// The OMPx installer downloads GitHub releases and has no signed-manifest floor.
 		const current = /^OMP_VERSION_FLOOR="([^"]+)"$/m.exec(await Bun.file("scripts/install.sh").text())?.[1];
-		if (!current) throw new Error("scripts/install.sh has no OMP_VERSION_FLOOR");
+		if (!current) console.log("  scripts/install.sh has no version floor; skipping floor update\n");
 		const [major, minor] = version.split(".").map(Number) as [number, number];
 		let floor: string | undefined;
-		for (const tag of (await git(["tag", "--list", "v*", "--sort=-v:refname"]).text()).split("\n")) {
+		for (const tag of current ? (await git(["tag", "--list", "v*", "--sort=-v:refname"]).text()).split("\n") : []) {
 			const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
 			if (!match || Number(match[1]) > major || (Number(match[1]) === major && Number(match[2]) >= minor)) continue;
 			const candidate = match[0].slice(1);
-			if (compareVersions(candidate, current) <= 0) break;
+			if (current && compareVersions(candidate, current) <= 0) break;
 			if (await servesSignedManifest(candidate)) {
 				floor = candidate;
 				break;
