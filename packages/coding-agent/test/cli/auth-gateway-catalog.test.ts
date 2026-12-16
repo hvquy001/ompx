@@ -7,6 +7,7 @@ import { modelKind } from "@oh-my-pi/pi-catalog/types";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import {
 	createSerializedRebuilder,
+	credentialAccountFingerprint,
 	gatewayRoutableModels,
 	gatewayRoutableProviders,
 	indexModelsByRequestId,
@@ -313,6 +314,35 @@ describe("resolveGatewayModel", () => {
 		test("an unknown role resolves to nothing", () => {
 			expect(resolveSmol("venice/claude-x", [], undefined, "@no-such-role")).toBeUndefined();
 		});
+	});
+});
+
+describe("credentialAccountFingerprint", () => {
+	const account = (accountId: string, access: string) => ({
+		type: "oauth" as const,
+		access,
+		refresh: `refresh-${access}`,
+		expires: Date.now() + 3_600_000,
+		accountId,
+		email: `${accountId}@example.com`,
+	});
+
+	test("ignores token refreshes but tracks added accounts and swapped keys", async () => {
+		const storage = await createAuthStorage("openrouter");
+		await storage.credentials.upsert("openai-codex", account("acc-1", "token-1"));
+		const initial = credentialAccountFingerprint(storage);
+
+		// Another agent refreshing the same account rewrites its tokens in place.
+		await storage.credentials.upsert("openai-codex", account("acc-1", "token-2"));
+		expect(credentialAccountFingerprint(storage)).toBe(initial);
+
+		await storage.credentials.upsert("openai-codex", account("acc-2", "token-3"));
+		const withSecondAccount = credentialAccountFingerprint(storage);
+		expect(withSecondAccount).not.toBe(initial);
+
+		await storage.credentials.set("openrouter", { type: "api_key", key: "sk-test-rotated" });
+		expect(credentialAccountFingerprint(storage)).not.toBe(withSecondAccount);
+		expect(credentialAccountFingerprint(storage)).not.toContain("sk-test-rotated");
 	});
 });
 

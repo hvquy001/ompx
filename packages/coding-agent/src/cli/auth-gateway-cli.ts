@@ -276,8 +276,8 @@ const CATALOG_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
  * How often a long-lived `serve` polls the credential store for changes made
  * by another process (a `login`/`logout` on the host). Kept below the broker
  * store's background idle window so the poll's activity ping keeps the
- * snapshot stream warm and new generations arrive promptly. When the poll
- * reports a change, the served catalog is rebuilt so a newly-credentialed
+ * snapshot stream warm and new generations arrive promptly. When the set of
+ * stored accounts changes, the served catalog is rebuilt so a newly-credentialed
  * provider becomes routable and a removed one stops being advertised.
  */
 const CREDENTIAL_SYNC_INTERVAL_MS = 10 * 1000;
@@ -448,6 +448,35 @@ export function resolveGatewayModel(
 	if (!id.startsWith(prefix)) return undefined;
 	const variant = resolveProviderModelReference("openrouter", id.slice(prefix.length), index.models);
 	return variant && accepts(variant) ? variant : undefined;
+}
+
+/**
+ * Identity of every stored account the served catalog depends on. OAuth token
+ * refreshes and rate-limit blocks from other processes commit to the shared
+ * store constantly but leave this unchanged; adding, removing, disabling or
+ * replacing an account, or swapping an API key, changes it. Key material is
+ * reduced to a hash and never leaves this process.
+ */
+export function credentialAccountFingerprint(storage: AuthStorage): string {
+	return storage.credentials
+		.list()
+		.map(({ id, provider, credential }) => {
+			const identity =
+				credential.type === "api_key"
+					? Bun.hash(credential.key).toString(16)
+					: [
+							credential.accountId,
+							credential.email,
+							credential.orgId,
+							credential.enterpriseUrl,
+							credential.projectId,
+							credential.apiEndpoint,
+							credential.region,
+						].join("\u0000");
+			return `${provider}\u0000${id}\u0000${credential.type}\u0000${identity}`;
+		})
+		.sort()
+		.join("\n");
 }
 
 /**
@@ -807,15 +836,23 @@ async function runServe(flags: AuthGatewayCommandArgs["flags"]): Promise<void> {
 	catalogRefresh.unref();
 
 	// Poll the credential store for changes made by another process (host
-	// `login`/`logout`). `pollExternalChanges()` reloads the
-	// storage's credential view so selection stops 401ing (or stops using a
-	// removed credential); the forced rebuild then refetches account-scoped
-	// catalogs and updates `/v1/models` and `resolveModel`. `unref()` for the
-	// same reason as above.
+	// `login`/`logout`). `poll()` reloads the storage's credential view so
+	// selection stops 401ing (or stops using a removed credential). Only an
+	// account-set change forces the rebuild that refetches account-scoped
+	// catalogs online and updates `/v1/models` and `resolveModel`: token
+	// refreshes and rate-limit blocks from other agents land every few seconds
+	// and must not trigger a provider discovery round each time. A failed
+	// rebuild is not retried here; the periodic rebuild covers it. `unref()`
+	// for the same reason as above.
+	let servedAccounts = credentialAccountFingerprint(storage);
 	const credentialSync = setInterval(() => {
 		void (async () => {
 			try {
-				if (await storage.credentials.poll()) await rebuildCatalog(true);
+				if (!(await storage.credentials.poll())) return;
+				const accounts = credentialAccountFingerprint(storage);
+				if (accounts === servedAccounts) return;
+				servedAccounts = accounts;
+				await rebuildCatalog(true);
 			} catch (error) {
 				logger.warn("auth-gateway credential sync failed", {
 					error: error instanceof Error ? error.message : String(error),
