@@ -293,7 +293,7 @@ impl Harness {
 				"The rule file either does not exist or cannot be opened.",
 			)
 			.await?;
-			let parse_error = |host: &mut Host, error: serde_yaml::Error| {
+			let parse_error = |host: &mut Host, error: serde_saphyr::Error| {
 				fail(
 					host,
 					&format!("Cannot parse test case {name}"),
@@ -304,7 +304,7 @@ impl Harness {
 				)
 			};
 			if Path::new(&file.display).starts_with(snapshot_dir) || file.path.starts_with(&snapshot_path) {
-				let snapshots: TestSnapshots = serde_yaml::from_str(&text).map_err(|error| parse_error(host, error))?;
+				let snapshots: TestSnapshots = serde_saphyr::from_str(&text).map_err(|error| parse_error(host, error))?;
 				if !included(&snapshots.id) {
 					continue;
 				}
@@ -314,8 +314,8 @@ impl Harness {
 				}
 				continue;
 			}
-			for document in serde_yaml::Deserializer::from_str(&text) {
-				let case = TestCase::deserialize(document).map_err(|error| parse_error(host, error))?;
+			for document in serde_saphyr::read::<_, TestCase>(&mut text.as_bytes()) {
+				let case = document.map_err(|error| parse_error(host, error))?;
 				if included(&case.id) {
 					self.snapshot_dirs.insert(case.id.clone(), snapshot_path.clone());
 					self.cases.push(case);

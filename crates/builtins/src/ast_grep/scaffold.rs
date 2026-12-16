@@ -184,7 +184,7 @@ async fn create_project(host: &mut Host, new: &New) -> i32 {
 		test_configs: test_dirs.map(|test| vec![test]),
 		util_dirs: utils.map(|util| vec![util]),
 	};
-	let text = match serde_yaml::to_string(&config) {
+	let text = match serde_saphyr::to_string(&config) {
 		Ok(text) => text,
 		Err(error) => return plain_error(host, &error.to_string()),
 	};
