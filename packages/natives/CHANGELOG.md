@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.11.11] - 2026-12-16
+
 ## [19.5.1] - 2026-12-11
 
 ### Added
@@ -2548,4 +2550,369 @@
 
 - Fixed regex patterns containing literal braces (e.g. `${platform}`) failing with "repetition quantifier expects a valid decimal" by escaping `{`/`}` that don't form valid repetition quantifiers
 
-Older entries are archived in [packages/natives/CHANGELOG.md@55d2d1f01969](https://github.com/can1357/oh-my-pi/blob/55d2d1f0196942b7863b2a92be14bfc471af75d9/packages/natives/CHANGELOG.md).
+## [12.5.0] - 2026-02-15
+
+### Added
+
+- Added `recursive` option to `GlobOptions` to control whether simple patterns match recursively (defaults to true)
+
+### Changed
+
+- Changed default glob pattern behavior to always use recursive matching for simple patterns instead of requiring explicit `**/` prefix
+- Updated `fileType` filter documentation to clarify that symlinks match file/dir filters based on their target type
+
+## [12.4.0] - 2026-02-14
+
+### Added
+
+- Exported `sanitizeText` function to strip ANSI codes, remove binary garbage, and normalize line endings in text output
+
+## [12.1.0] - 2026-02-13
+
+### Added
+
+- Added `cache` option to `glob()`, `grep()`, and `fuzzyFind()` to enable shared filesystem scan caching
+- Added `invalidateFsScanCache()` function to manually invalidate filesystem scan cache entries
+
+## [11.14.0] - 2026-02-12
+
+### Added
+
+- Added `PtySession` class for PTY-backed interactive command execution with streaming output
+- Added `PtyStartOptions` interface to configure pseudo-terminal sessions with command, working directory, environment variables, and terminal dimensions
+- Added `PtyRunResult` interface to report command exit code, cancellation, and timeout status
+- Added `write()` method to send raw input to PTY stdin
+- Added `resize()` method to dynamically adjust PTY column and row dimensions
+- Added `kill()` method to force-terminate active commands
+
+## [11.3.0] - 2026-02-06
+
+### Added
+
+- OSC 52 fallback for clipboard operations over SSH/mosh connections
+- Termux support with `termux-clipboard-set` integration
+- Headless environment guards to prevent clipboard errors when no display server is available
+- Async clipboard API with improved error handling and fallback strategies
+
+### Changed
+
+- OSC 52 clipboard emission now only occurs in real terminal environments (when stdout is a TTY), preventing unnecessary output in piped or headless contexts
+- Improved error handling for OSC 52 writes to gracefully handle EPIPE errors when stdout is closed or piped to processes that exit early
+- Clipboard functions now return promises for better async handling
+- Native clipboard operations are now best-effort with graceful degradation
+
+## [11.0.0] - 2026-02-05
+
+### Removed
+
+- Removed legacy type aliases `WasmMatch` and `WasmSearchResult`
+
+## [10.6.0] - 2026-02-04
+
+### Changed
+
+- Added separate grep context before/after options in bindings
+
+## [10.2.2] - 2026-02-02
+
+### Added
+
+- Exported `getWorkProfile` function and `WorkProfile` type for work profiling capabilities
+
+## [10.2.0] - 2026-02-02
+
+### Breaking Changes
+
+- Replaced `find()` with `glob()` - update imports and function calls
+- Changed file type filtering from string values to `FileType` enum
+- Removed `abortShellExecution()` function - use `Shell.abort()` method instead
+- Removed `RequestOptions` parameter from `htmlToMarkdown()` - pass options directly
+
+### Added
+
+- Added `glob()` function for file discovery with glob pattern matching and .gitignore support
+- Added `Cancellable` interface for timeout and abort signal support across async operations
+- Added `FileType` enum to filter glob results by file type (File, Dir, Symlink)
+- Added `signal` parameter to shell operations for cancellation via AbortSignal
+
+### Changed
+
+- Renamed `find()` to `glob()` for file discovery operations
+- Renamed `FindMatch` to `GlobMatch` and `FindOptions` to `GlobOptions`
+- Moved timeout and abort signal handling into unified `Cancellable` interface across grep, glob, and shell modules
+- Updated `Shell.abort()` to accept optional abort reason parameter
+- Simplified `htmlToMarkdown()` signature by removing `RequestOptions` parameter
+
+### Removed
+
+- Removed `RequestOptions` type and `wrapRequestOptions()` utility function
+- Removed `abortShellExecution()` function; use `Shell.abort()` instead
+- Removed `executionId` parameter from `ShellExecuteOptions`
+
+## [10.1.0] - 2026-02-01
+
+### Breaking Changes
+
+- Changed `executionId` parameter type from `string` to `number` in `abortShellExecution()` and `ShellExecuteOptions`
+- Removed `sessionKey` field from `ShellExecuteOptions`
+
+### Added
+
+- Added `getWorkProfile()` function to retrieve work scheduling profiling data from a circular buffer of recent activity
+- Added `WorkProfile` type with folded stack format, markdown summary, SVG flamegraph, and sample metrics for profiling results
+
+## [9.8.0] - 2026-02-01
+
+### Breaking Changes
+
+- Removed `resize()` function; use `PhotonImage.resize()` method instead
+- Removed `terminateImageWorker()` function
+- Changed `PhotonImage.new_from_byteslice()` to `PhotonImage.parse()`
+- Changed `PhotonImage.get_bytes()` to `encode(ImageFormat.PNG, 100)`
+- Changed `PhotonImage.get_bytes_jpeg(quality)` to `encode(ImageFormat.JPEG, quality)`
+- Removed `get_width()` and `get_height()` methods; use `width` and `height` properties instead
+- Removed manual resource management via `free()` and `Symbol.dispose`
+
+### Added
+
+- Added automatic extraction of embedded native addon to `~/.omp/natives/<version>` on first run for compiled binaries
+- Added `embed:native` build script to embed platform-specific native addon payloads into compiled binaries
+- Exported `Shell` class for creating persistent shell sessions with `run()` method and session options
+- Exported `ShellOptions`, `ShellRunOptions`, and `ShellRunResult` types for shell session management
+- Exported `find()` function for file discovery with glob patterns and .gitignore support
+- Exported `FindOptions`, `FindMatch`, and `FindResult` types for file search operations
+- Exported `ImageFormat` enum for specifying output formats (PNG, JPEG, WEBP, GIF) in image encoding
+- Added `ImageFormat` enum for specifying output format (PNG, JPEG, WEBP, GIF) in `encode()` method
+- Added `SamplingFilter` as exported enum instead of object
+- Added `Shell` class with persistent session options (`sessionEnv`, `snapshotPath`) and a `run()` command API
+- Exported `getSystemInfo()` function and `SystemInfo` type for retrieving system information including distro, kernel, CPU, and disk details
+- Exported `copyToClipboard()` and `readImageFromClipboard()` functions for clipboard operations
+- Exported `ClipboardImage` type for clipboard image data with MIME type information
+- Added `wrapTextWithAnsi()` function to wrap text to a visible width while preserving ANSI escape codes across line breaks
+- Added native clipboard helpers for copying text and reading images via arboard
+
+### Changed
+
+- Enhanced native addon loading to prioritize extracted embedded addon for compiled binaries before falling back to system paths
+- Improved error messages to provide platform-specific guidance for addon loading failures, including manual download instructions for compiled binaries
+- Reorganized native bindings into modular type files with declaration merging via `NativeBindings` interface
+- Moved type definitions from implementation files to dedicated `types.ts` modules for better separation of concerns
+- Enhanced `SystemInfo` type with additional fields: `os`, `arch`, `hostname`, `shell`, `terminal`, `de`, `wm`, and `gpu`
+- Refactored module exports to use direct destructuring from native bindings instead of wrapper functions
+- Changed `PhotonImage` API to use instance methods (`resize()`, `encode()`) instead of standalone functions
+- Changed `PhotonImage` to use property accessors for `width` and `height` instead of getter methods
+- Embedded native addon payload for compiled binaries and extract to `~/.omp/natives/<version>` on first run
+
+## [9.7.0] - 2026-02-01
+
+### Added
+
+- Exported `killTree` function to kill a process and all its descendants using platform-native APIs
+- Exported `listDescendants` function to list all descendant PIDs of a process
+- Added `dev:native` npm script to build debug native binaries with `--dev` flag
+- Added `OMP_DEV` environment variable support for loading and debugging development native builds
+- Exported keyboard parsing and matching functions: `parseKey`, `parseKittySequence`, `matchesLegacySequence`, and `matchesKey` for terminal input handling
+- Exported `KeyEventType` enum and `ParsedKittyResult` type for Kitty keyboard protocol support
+- Added `parseKey` function to parse terminal input and return normalized key identifiers (e.g., "ctrl+c", "shift+tab")
+- Added `parseKittySequence` function to parse Kitty keyboard protocol sequences with codepoint, modifier, and event type information
+- Added `matchesLegacySequence` function to match legacy escape sequences for specific keys
+- Added `matchesKey` function to match input against key identifiers with support for modifiers and Kitty protocol
+
+### Changed
+
+- Modified native binary build process to support both debug and release builds via `--dev` flag
+- Updated native binary search to prioritize platform-tagged builds and separate debug/release candidates
+- Changed debug builds to output to `pi_natives.dev.node` instead of mixing with release artifacts
+- Improved native binary installation to use atomic rename operations and better fallback handling for Windows DLLs
+- Reordered native binary search candidates to prioritize platform-tagged builds and avoid loading stale cross-compiled binaries
+- Enhanced cross-compilation detection to prevent installing wrong-platform fallback binaries during cross-compilation builds
+
+### Fixed
+
+- Fixed potential issue where cross-compiled binaries could overwrite platform-specific native builds with incorrect architecture binaries
+
+## [9.6.4] - 2026-02-01
+
+### Breaking Changes
+
+- Changed callback signature for `find()` and `grep()` streaming callbacks to receive `(error, match)` instead of `(match)` for proper error handling
+
+## [9.6.2] - 2026-02-01
+
+### Breaking Changes
+
+- Renamed `EllipsisKind` enum to `Ellipsis`
+- Changed `TextInput` type parameter to `string` in `truncateToWidth()`, `visibleWidth()`, `sliceWithWidth()`, and `extractSegments()` functions—Uint8Array is no longer accepted
+- Removed `TextInput` type export from public API
+
+### Added
+
+- Added `visibleWidth()` function to measure the visible width of text, excluding ANSI codes
+
+### Changed
+
+- Reordered native module search paths to prioritize repository build artifacts
+- Improved JSDoc documentation for `truncateToWidth()` with clearer parameter descriptions and behavior details
+- Added early return optimization in `truncateToWidth()` to skip native call when text fits within maxWidth and padding is not requested
+- Added early return optimization in `sliceWithWidth()` to return empty result when length is zero or negative
+
+### Removed
+
+- Removed validation checks for `PhotonImage` and `SamplingFilter` native exports
+- Removed early return optimization in `truncateToWidth()` when text fits within maxWidth
+
+## [9.6.1] - 2026-02-01
+
+### Added
+
+- Added `matchesKittySequence` function to match Kitty protocol sequences for codepoint and modifier
+
+### Removed
+
+- Removed `visibleWidth` function from text utilities
+
+## [9.6.0] - 2026-02-01
+
+### Added
+
+- Support for cross-compilation via `CARGO_BUILD_TARGET` environment variable
+- Support for overriding platform and architecture detection via `TARGET_PLATFORM` and `TARGET_ARCH` environment variables
+
+### Changed
+
+- Native build script now searches for release artifacts in target-specific directories when cross-compiling
+
+## [9.5.0] - 2026-02-01
+
+### Added
+
+- Added `sortByMtime` option to `FindOptions` to sort results by modification time (most recent first) before applying limit
+- Added streaming callback support to `grep()` function via optional `onMatch` parameter for real-time match notifications
+- Exported `RequestOptions` type for timeout and abort signal configuration across native APIs
+- Exported `fuzzyFind` function for fuzzy file path search with gitignore support
+- Exported `FuzzyFindOptions`, `FuzzyFindMatch`, and `FuzzyFindResult` types for fuzzy search API
+- Added `fuzzyFind` export for fuzzy file path search with gitignore support
+
+### Changed
+
+- Changed `grep()` and `fuzzyFind()` to support timeout and abort signal handling via `RequestOptions`
+- Updated `GrepOptions` and `FuzzyFindOptions` to extend `RequestOptions` for consistent timeout/cancellation support
+- Refactored `htmlToMarkdown()` to support timeout and abort signal handling
+
+### Removed
+
+- Removed `grepDirect()` function (use `grep()` instead)
+- Removed `grepPool()` function (use `grep()` instead)
+- Removed `terminate()` export from grep module
+- Removed `terminateHtmlWorker` export from html module
+
+### Fixed
+
+- Fixed potential crashes when updating native binaries by using safe copy strategy that avoids overwriting in-memory binaries
+
+## [1.11.8] - 2026-10-14
+
+### Fixed
+
+- Fixed `pwsh` code blocks rendering without PowerShell syntax colors ([#15008](https://github.com/can1357/oh-my-pi/issues/15008)).
+- Fixed the pi-natives version sentinel emitting "reinstall to re-sync" when a long-lived process survives an in-place upgrade: the loader now detects that the resident addon exposes a _prior_ release's sentinel and reports "omp was upgraded while this session was running — restart to pick up the new version (disk is already consistent)" instead of misdiagnosing it as a stale on-disk file ([#4812](https://github.com/can1357/oh-my-pi/issues/4812)).
+- Fixed native shell execution reporting `pi-natives:command: syntax error at end of input` for a valid `&&`/`;` chain whose later pipeline stage is a compound command, e.g. `echo x && git log | while read h; do …; done | head`. The output minimizer's segmented-chain runner rebuilds each chain segment from the brush-parser AST via `pipeline.to_string()` and re-executes that string, but `simple_segment` only validated the _first_ pipeline stage — so a compound later stage (`while`/`for`/`if`/subshell) was re-serialized without its terminator (`Display` drops it) and re-run as broken shell. `simple_segment` now requires every stage to be a `Display`-safe simple command, and — closing the recurring class of brush `Display` round-trip divergences (here-doc close-tag quoting, multi-byte char/byte offsets) at its root — each reconstructed segment is re-parsed and must match the original pipeline shape before the chain runner executes it; any divergence runs the command whole via the unsegmented path instead of corrupting it.
+
+## [1.11.6] - 2026-09-29
+
+### Fixed
+
+- Fixed `computer.window(id).ax()` and `find()` failing with `AxFailed` on macOS sheets, popovers and open menus that `computer.windows()` lists, such as TextEdit's Save sheet or a Calendar event popover ([#13659](https://github.com/can1357/oh-my-pi/pull/13659) by [@will-bogusz](https://github.com/will-bogusz)).
+- Fixed macOS 26 background scrolls moving twice the requested distance; background hovers, scrolls and right or middle clicks are now delivered once ([#13739](https://github.com/can1357/oh-my-pi/pull/13739) by [@will-bogusz](https://github.com/will-bogusz)).
+- Fixed macOS `takeover` clicks and scrolls failing with `AX action 'AXRaise' failed (AXError(-25205))` on covered windows that do not support `AXRaise`, such as iPhone Mirroring, even when activation brings them forward; a window that stays covered still refuses before any input is sent ([#13737](https://github.com/can1357/oh-my-pi/pull/13737) by [@will-bogusz](https://github.com/will-bogusz)).
+
+## [1.11.4] - 2026-09-24
+
+### Added
+
+- Added `appleFmAvailability`, `appleFmGenerate`, and `appleFmCancel` native bindings
+- Added `Encoding.Jev` to `countTokens` for offline TypeSafe Jev 1.13 `state` input-token counts (request frame excluded), reconstructed from live API measurements
+
+## [1.7.8] - 2026-08-29
+
+### Fixed
+
+- Fixed large terminal restores falsely reporting a saturated stdout backlog and terminating interactive sessions.
+
+## [1.7.2] - 2026-08-14
+
+### Changed
+
+- GitHub-hosted native jobs install host cargo, sccache, and zig only when they still run clippy or the Rust test suite. Darwin addon builds restore the `release-darwin-*` bazel disk cache seeded by `bazel-cache-warm`, so macos-15-intel is not a 40–50 minute cold graph. Other platforms keep a per-target natives-* scope.
+- Native linux/darwin/win32 jobs time out after 25 minutes. Linux x64 baseline stays at 15 because that is the only artifact TS tests wait on.
+
+### Fixed
+
+- Bazel native builds no longer inherit `RUSTC_WRAPPER=sccache`. A GitHub Actions cache DNS blip can no longer fail crate-universe lockfile generation.
+
+## [1.6.4] - 2026-07-19
+
+### Breaking Changes
+
+- Changed renderSnapcompactPng to return a promise instead of a string value
+
+### Added
+
+- Added an in-process `readlink` shell builtin (vendored from uutils coreutils 0.8.0), supporting `-f`/`-e`/`-m` canonicalization, `-n`/`-z` delimiters, and `-v`/`-q`/`-s` verbosity, with path operands resolved against the shell working directory.
+- Added in-process shell builtins for `realpath`, `touch`, `stat`, `date`, `mktemp`, `seq`, `yes`, `printenv`, `ln`, `truncate`, `tac`, `nproc`, `uname`, `whoami`, and `hostname` (vendored from uutils coreutils 0.8.0), plus native `which` (shell PATH lookup) and `diff` (unified output, `-U`/`-q`/`-N`, binary detection, recursive directory compare) builtins. All resolve path operands against the shell working directory, read the shell's exported environment, and honor abort/timeout cancellation; `ln` is gated with the destructive set (`PI_DISABLE_UUTILS_DESTRUCTIVE`), and system-mutating modes (`date --set`, hostname setting) are disabled.
+- Added context-safe, in-process shell builtins for common utilities including base64, basename, dirname, cut, tee, tr, paste, comm, sed, xargs, jq, and the md5sum/sha/b2sum checksum family. These builtins run without spawning external binaries, support pipelines, respect shell-relative paths and environment variables, and honor abort/timeout cancellation.
+- Added `workingDir` to `ShellRunResult` to allow hosts to synchronize the session's current working directory without executing a hidden probe command.
+- Added a platform-native no-ignore filesystem traversal path for `glob`/`grep` scans, using `getattrlistbulk` on macOS, `getdents64`/`statx` on Linux, and `NtQueryDirectoryFile` with `FileIdFullDirectoryInformation` on Windows while preserving the existing `WalkBuilder` path for gitignore-aware scans.
+- Added embedded Silver TrueType font rendering support to `renderSnapcompactPng`, featuring automatic per-glyph fallback for missing bitmap characters and anti-aliased scaling for East Asian wide code points.
+- Added the `snapcompactSupportedChars` function to check font capability for specific characters.
+- Added Nix and Mermaid syntax highlighting support to `highlightCode`/`supportsLanguage` via vendored `Nix.sublime-syntax` and `Mermaid.sublime-syntax` definitions plus `nix`, `mermaid`, and `mmd` aliases.
+- Added in-process [uutils](https://github.com/uutils/coreutils)-backed shell builtins to the embedded brush `Shell`: `cat`, `head`, `tail`, `wc`, `sort`, `uniq`, `ls`, `find`, `grep`, `mkdir`, `rm`, and `mv`. These vendored + patched utilities run inside the shell process (no `fork`/`exec`), resolve path operands against the shell working directory, route stdio through the command's (possibly piped/redirected) file descriptors, read the shell's exported environment, and honor abort/timeout cancellation (a blocked `stdin` read unwinds cleanly). `grep` is built on the ripgrep `grep-*` crates and `find` on `uutils/findutils`; the rest are pinned to `uutils/coreutils` 0.8.0 (matching the bundled `uucore`). Registration is gated: set `PI_DISABLE_UUTILS_BUILTINS` to fall back to the system binaries for the whole set, or `PI_DISABLE_UUTILS_DESTRUCTIVE` / `PI_DISABLE_RM_BUILTIN` / `PI_DISABLE_MV_BUILTIN` to disable only the destructive `rm`/`mv` shadows.
+- Added `setHangulCompatJamoWidthOverride(value)` to override the Hangul Compatibility Jamo (U+3131..U+318E) display width at runtime via a process-global atomic, instead of relying solely on the compile-time `cfg!(target_os = "macos")` heuristic. The actual width is decided by the client terminal (not the host OS), so the TUI resolves it from the terminal identity and pushes the result here. Encoding: `0` = platform default (macOS narrow, otherwise UAX#11), `1` = narrow (1 cell), `2` = wide (2 cells), `3` = Unicode width (no correction). The leaf width helpers read this override, so no width/slice/truncate/wrap signatures change.
+- Added `Shell.liveBackgroundJobCount()` reporting the number of live external background jobs (`&`/`nohup` children) on a persistent session, reaping completed jobs first via a silent `poll()`. Lets the host retain a shell whose background process is still running instead of dropping it (which would SIGKILL the child via kill-on-drop).
+- Added Julia syntax highlighting to `highlightCode`/`supportsLanguage` via a vendored `Julia.sublime-syntax` folded into syntect's default set (`jl`/`julia` aliases); syntect ships no Julia grammar.
+- Added Fortran support to the AST tooling, including file/alias resolution.
+- Added Emacs Lisp (`.el`, `.emacs`, `emacs-lisp`/`elisp`) support to native tree-sitter language inference, enabling astGrep/astEdit, summarizeCode, and blockRangeAt on Emacs Lisp source.
+
+### Changed
+
+- Rewrote native `grep` directory search to stream while the tree is walked: a work-stealing parallel traversal feeds searchers directly, and content-mode match budgets now terminate the walk itself instead of only the search. Limited searches keep deterministic path-ordered first pages at every budget size via windowed commits, with oversized files still deferred behind normal-sized results.
+- Faster filesystem walker: gitignore/ignore state is now derived from each directory's own listing instead of up to five per-directory stat probes, per-entry allocations were eliminated through pooled directory scratch buffers and reusable path builders, and a new parallel unordered file-candidate walk API backs full-scan grep.
+- Concurrent `grep` calls are no longer serialized against each other, searchers are reused per worker instead of rebuilt per file, and non-multiline patterns opt into grep-regex's line-terminator fast path with a compatibility fallback.
+
+### Fixed
+
+- Fixed `~` (tilde) not expanding for every element of a brace expansion in the bash tool, so `mkdir -p ~/project/{a,b}` now creates both `a` and `b` under `$HOME/project` instead of leaving a literal `~/project/b` in the working directory ([#5819](https://github.com/can1357/oh-my-pi/issues/5819)).
+- Fixed ANSI text wrapping to close and restore OSC 8 hyperlinks at physical line boundaries, preventing link targets from leaking into appended content ([#5885](https://github.com/can1357/oh-my-pi/issues/5885)).
+- Fixed an issue where running `uv run --extra <package> pytest` bypassed native pytest minimization due to a wrapper parsing error.
+- Fixed a bug where timed-out shell pipelines dropped captured output and could cause Windows hosts to terminate during teardown. (#5316)
+- Fixed the pi-natives version sentinel emitting "reinstall to re-sync" when a long-lived process survives an in-place upgrade: the loader now detects that the resident addon exposes a *prior* release's sentinel and reports "omp was upgraded while this session was running — restart to pick up the new version (disk is already consistent)" instead of misdiagnosing it as a stale on-disk file ([#4812](https://github.com/can1357/oh-my-pi/issues/4812)).
+- Fixed the in-process grep builtin to correctly handle escaped alternation (\|) in default and -G (GNU basic-regex) searches, while preserving the correct regex dialects for -E, -F, and -P.
+- Fixed an issue where Windows PTY callers were forced through shell command re-quoting by supporting direct executable and argument launching.
+- Fixed `ast_edit` rejecting byte-identical duplicate replacements as "Overlapping replacements detected": multiple rewrite ops matching the same node with the same output now collapse into one deterministic edit (deduped in both the preview listing/counts and the apply pass), so only genuinely divergent overlaps error.
+- Fixed fuzzyFind tie-breaking logic to prefer shallower paths first, preventing deeply nested matches from ranking above shallow ones on score ties.
+- Fixed macOS installation issues for pi-natives by statically linking PCRE2, removing the runtime dependency on Homebrew's dynamic libpcre2-8.0.dylib library.
+- Optimized non-recursive glob patterns (e.g., `dir/*.json`) to prevent traversing entire subtrees, significantly improving performance and preventing timeouts when searching large directories.
+- Fixed native filesystem searches (`glob`, `grep`, and AST search/edit) incorrectly excluding explicitly rooted directories due to ancestor ignore rules.
+- Fixed unbounded memory growth in the native bash output bridge when a command produces output faster than the JS event loop consumes it: the shell streaming path now uses a bounded chunk queue with real backpressure (pipe readers park until the JS callback catches up, parking the child on its pipe) instead of buffering the entire surplus in memory. No output is dropped — the rolling tail view, `[raw output: artifact://…]` lossless capture, and byte accounting are unaffected ([#4078](https://github.com/can1357/oh-my-pi/issues/4078)).
+- Fixed `readImageFromClipboard` on Windows failing with "could not be converted to the appropriate format" for screenshots taken by Qt-based tools such as PixPin and Snipaste. arboard hands their `CF_DIBV5` payload (`BI_RGB` plus an alpha mask, rewritten to `BI_BITFIELDS`) to a header-less BMP decode that mis-places the pixel offset for V4/V5 bitfield headers; the native reader now falls back to decoding the raw `CF_DIB` clipboard bytes directly, so image paste no longer depends on the PowerShell bridge. ([#3426](https://github.com/can1357/oh-my-pi/issues/3426))
+- Fixed OMP being killed outright (OOM on memory-capped hosts such as WSL) when an output-heavy bash command hit its timeout: the unbounded output-bridge backlog could grow by gigabytes before cancellation and starve the JS event loop far past the deadline; with the bounded backpressured bridge the run resolves at its deadline with flat memory ([#4866](https://github.com/can1357/oh-my-pi/issues/4866)).
+- Fixed the native build script failing to locate the `@napi-rs/cli` `napi` binary on Windows because the `PATH` lookup joined entries with a Unix `:` separator instead of the platform delimiter (`path.delimiter`).
+- Fixed a Windows regression where an abnormal `omp` exit or bash cancellation could `TerminateProcess` unrelated `pwsh.exe` / `powershell.exe` sessions (including other Cursor terminal tabs). `SpawnRegistry` stored only the raw pid of each brush-spawned child and re-opened it via `Process::from_pid` at cancellation time; between those two moments Windows could recycle a freed pid onto an unrelated PowerShell, and `signal_tree` then walked the wrong subtree via Toolhelp. The observer now pins a stable `Process` handle at spawn time — on Windows the open handle keeps the pid slot reserved, on Linux the pidfd carries identity, on macOS the `(pid, start_time)` triple detects impersonation — so cancellation can only reach children this run actually launched. The registry sweeps exited entries once the recorded set crosses a small threshold so a long bash loop of short external commands cannot pin one owned OS handle per historical spawn. ([#4605](https://github.com/can1357/oh-my-pi/issues/4605))
+- Fixed an issue where panics in native worker tasks (such as grep, AST parsing, globbing, workspace listing, HTML-to-markdown conversion, fuzzy finding, and clipboard image reading) would abort the host process instead of properly rejecting the returned JavaScript Promise.
+- Fixed a crash on Windows under low memory or commit charge conditions when spawning worker threads for token counting or sorting operations.
+- Fixed high memory usage in native `astGrep` and `astMatch` by retaining only the requested page window of match payloads during broad searches while preserving exact totals.
+- Fixed the in-process `grep` builtin rejecting GNU-grep's `--color`/`--colour` (with or without `=WHEN`) and `--version` flags. The shadowing rejection broke bash's near-universal `alias grep='grep --color=auto'`, causing bare `grep` in any pipeline to fail with exit 2. The builtin now accepts and ignores `--color[=WHEN]` (its output goes through in-process file descriptors, never a TTY, so ANSI injection would corrupt downstream consumers) and reports its version through the context streams ([#3755](https://github.com/can1357/oh-my-pi/issues/3755)).
+- Fixed a crash in the in-process `tail` builtin where the host process would abort with a `BrokenPipe` panic if the stdout consumer closed the pipe early.
+- Fixed `pi_natives` failing to load in Bun worker threads on macOS x64 when the host built only the `modern` (AVX2) variant. The runtime detector's `child_process.spawnSync("sysctl", …)` returned null from the worker even though the build-time detector succeeded in the parent, so `loadNative()` resolved `variant=baseline` and searched a file list that excluded the on-disk `pi_natives.darwin-x64-modern.node`. Resolution now prefers `Bun.spawnSync`, tries `/usr/sbin/sysctl` before bare `sysctl`, and caches the first context's verdict via a private env key so child workers and subprocesses inherit it instead of re-detecting ([#3238](https://github.com/can1357/oh-my-pi/issues/3238)).
+- Enabled full Julia syntax highlighting support in highlightCode
+- Fixed directory `grep` continuing to walk large trees after the requested content match budget had already been satisfied, which could make broad coding-agent searches time out before returning the first page of matches ([#2738](https://github.com/can1357/oh-my-pi/issues/2738)).
+- Fixed native shell execution reporting `pi-natives:command: syntax error at end of input` for a valid `&&`/`;` chain whose later pipeline stage is a compound command, e.g. `echo x && git log | while read h; do …; done | head`. The output minimizer's segmented-chain runner rebuilds each chain segment from the brush-parser AST via `pipeline.to_string()` and re-executes that string, but `simple_segment` only validated the *first* pipeline stage — so a compound later stage (`while`/`for`/`if`/subshell) was re-serialized without its terminator (`Display` drops it) and re-run as broken shell. `simple_segment` now requires every stage to be a `Display`-safe simple command, and — closing the recurring class of brush `Display` round-trip divergences (here-doc close-tag quoting, multi-byte char/byte offsets) at its root — each reconstructed segment is re-parsed and must match the original pipeline shape before the chain runner executes it; any divergence runs the command whole via the unsegmented path instead of corrupting it.
+- Fixed `summarizeCode` BFS unfold aborting the entire pass when it hit an oversized, un-unfoldable leaf span (e.g. an HTML `<style>` raw-text block, an embedded blob, or a minified line) whose only unfold candidate is its whole body. The overflow check used to `break` the breadth-first loop, so any large leaf encountered before its siblings starved the rest of the tree — an HTML page summarized to `<style> ... </style>` plus `<div class="page"> ... </div>`, collapsing the document body into one dead `...`. An overflowing span is now skipped (left folded, its subtree unexplored) and the BFS keeps unfolding the remaining queued siblings, so structured siblings like the `<body>` DOM are revealed up to `unfoldLimit` while the oversized leaf stays folded.
+- Fixed shipped Linux native addons failing to load with `version 'GLIBC_2.39' not found` on distributions older than Ubuntu 24.04. After native builds moved onto the Ubuntu 24.04 (glibc 2.39) self-hosted runner, the x64 addon was a plain host build that linked the runner's glibc and the arm64 cross-build floated up to GLIBC_2.30; the `linux-x64` (baseline + modern) and `linux-arm64` addons are now built through `cargo-zigbuild` against a pinned glibc 2.17 floor, restoring portability to any glibc ≥ 2.17 (CentOS 7 / Ubuntu 14.04 era).
+- Fixed Linux native builds hard-failing when `RUSTC_WRAPPER=sccache` points at an unavailable shared cache backend. The native build script now retries the `napi` build once without the sccache wrapper after a cache-storage startup failure, so install smoke tests and local fallback builds can proceed while preserving the cached fast path when the backend is healthy.
+- Fixed shell cancellation cleanup failing to reap child processes inside containers whose guest kernel was built without `CONFIG_PROC_CHILDREN` (e.g. some Kata/microVM guests): the Linux descendant walk relied solely on `/proc/<pid>/task/<tid>/children`, which does not exist there, so `children()` / `live_descendants()` returned empty and termination waves never reached the children. It now falls back to scanning `/proc` and grouping by parent pid (the primitive the macOS path already uses) when no `children` file is readable, keeping the cheap per-task fast path on kernels that support it.
+
+### Removed
+
+- Removed the `cache` option from `GrepOptions`
+Older entries are archived in [packages/natives/CHANGELOG.md@94fbf2c7320b](https://github.com/can1357/oh-my-pi/blob/94fbf2c7320ba90ba377387f5263388a89307d7c/packages/natives/CHANGELOG.md).
