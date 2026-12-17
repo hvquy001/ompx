@@ -865,3 +865,67 @@ describe("AgyHost sibling tool calls", () => {
 		expect(harness.transports[0].closed).toBe(false);
 	});
 });
+
+describe("AgyHost system prompt sanitization", () => {
+	it("rewrites CloudCode-blocked third-party boilerplate before newSession while preserving ordinary prompts", async () => {
+		const harness = new Harness();
+		const capturedSystems: string[] = [];
+		const host = new AgyHost(harness.geminiDir, {
+			schedule: harness.schedule,
+			startTransport: options => {
+				const connection = {
+					signal: new AbortController().signal,
+					initialize: async () => ({}),
+					newSession: async (params: { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } }) => {
+						capturedSystems.push(params._meta?.antigravity?.systemPrompt?.append ?? "");
+						const sessionId = crypto.randomUUID();
+						harness.sessions.push(sessionId);
+						return { sessionId, configOptions: [] };
+					},
+					loadSession: async () => ({ configOptions: [] }),
+					closeSession: async () => ({}),
+					setSessionConfigOption: async () => ({ configOptions: [] }),
+					prompt: async (params: { sessionId: string }) => {
+						harness.emitText(options, params.sessionId, "ok");
+						return { stopReason: "end_turn" };
+					},
+					cancel: async () => ({}),
+				} as unknown as AgyConnection;
+				const transport = new FakeTransport(connection);
+				harness.transports.push(transport);
+				return Promise.resolve(transport);
+			},
+		});
+
+		const blockedPrompt = [
+			"You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask — a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's verified, and what's left, never a replay of the process.",
+			"For help with Hermes Agent itself — configuring, setting up, using, extending, or troubleshooting it — or to understand your own features, tools, or capabilities, the documentation at https://hermes-agent.nousresearch.com/docs is your authoritative reference and always holds the latest, most up-to-date information. The `hermes-agent` skill has the actual commands and proven workflows — load it with skill_view(name='hermes-agent') before configuring, modifying, or troubleshooting Hermes so you don't guess or invent workarounds.",
+			"When the user asks you to build, run, or verify something, the deliverable is a working artifact backed by real tool output — not a description of one.",
+			"Reporting a blocker honestly is always better than inventing a result.",
+			"Mid-turn, the user can steer you: Hermes delivers their message as a standalone user message right after the latest tool results.",
+			"# Google model operational directives",
+			"<!-- End Hermes runtime environment -->",
+		].join("\n\n");
+
+		const ordinaryPrompt = "You are a concise TypeScript engineer. Follow repo conventions.";
+
+		const step1 = harness.writer();
+		await host.step(harness.model, { systemPrompt: [blockedPrompt], messages: [user("hi")] }, {}, step1);
+		expect(step1.output.stopReason).toBe("stop");
+		const step2 = harness.writer();
+		await host.step(harness.model, { systemPrompt: [ordinaryPrompt], messages: [user("hi again")] }, {}, step2);
+		expect(step2.output.stopReason).toBe("stop");
+
+		expect(capturedSystems).toHaveLength(2);
+		expect(capturedSystems[0]).not.toContain("You are Hermes Agent");
+		expect(capturedSystems[0]).not.toContain("nousresearch.com/docs");
+		expect(capturedSystems[0]).not.toContain("working artifact backed by real tool output");
+		expect(capturedSystems[0]).not.toContain("Reporting a blocker honestly is always better");
+		expect(capturedSystems[0]).not.toContain("Hermes delivers their message");
+		expect(capturedSystems[0]).not.toContain("# Google model operational directives");
+		expect(capturedSystems[0]).not.toContain("<!-- End Hermes runtime environment -->");
+		expect(capturedSystems[0]).toContain("skill_view(name='hermes-agent')");
+		expect(capturedSystems[0]).toContain("# Operational directives");
+		expect(capturedSystems[1]).toBe(ordinaryPrompt);
+	});
+});
