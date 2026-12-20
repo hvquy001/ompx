@@ -1014,6 +1014,17 @@ describe("system prompt tool inventory", () => {
 		expect(text.match(/<\/done-scorecard>/g) ?? []).toHaveLength(1);
 	});
 
+	it("keeps available tools usable without read or a discovery tool", async () => {
+		const { text } = await prompt({
+			toolNames: ["jev_scout", "inspect_image", "grep"],
+			mcpDiscoveryMode: true,
+			nativeTools: true,
+			inlineToolDescriptors: false,
+		});
+		expect(inventoryNames(text)).toEqual(["jev_scout", "inspect_image", "grep"]);
+		expect(text).not.toContain("<discovery-notice>");
+	});
+
 	it("renders work profile tool references through toolRefs when available", async () => {
 		const tools = new Map<string, SystemPromptToolMetadata>(TOOLS);
 		tools.set("glob", {

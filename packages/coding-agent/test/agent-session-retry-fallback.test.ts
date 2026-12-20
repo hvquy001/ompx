@@ -63,6 +63,7 @@ import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
 import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { createCodexProviderStreamError } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { buildSystemPrompt } from "@oh-my-pi/pi-coding-agent/system-prompt";
 import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -842,6 +843,27 @@ describe("AgentSession retry fallback", () => {
 		await turn(session, "Work after the primary logs back in");
 		expect(requested).toEqual([GPT4O, SONNET]);
 		expect(session.model?.provider).toBe("anthropic");
+	});
+
+	it("continues after an Opus 429 when the fallback rebuilds the prompt with scout but no grep", async () => {
+		const primary = "anthropic/claude-opus-5-5";
+		const { session, requested, contexts } = h.fallback({
+			model: primary,
+			chains: [MINI],
+			respond: { [primary]: { throw: "429 rate_limit_error retry-after-ms=1" } },
+			settings: { "edit.modelVariants": { "gpt-4o-mini": "replace" } },
+			session: {
+				toolRegistry: new Map(),
+				rebuildSystemPrompt: () =>
+					buildSystemPrompt({ toolNames: ["jev_scout", "read"], contextFiles: [], skills: [], rules: [] }),
+			},
+		});
+
+		await turn(session, "Continue after the rate limit");
+
+		expect(requested).toEqual([primary, MINI]);
+		expect(contexts[1].systemPrompt?.join("\n")).toContain("`jev_scout`");
+		expect(lastAssistant(session).stopReason).toBe("stop");
 	});
 
 	it("re-syncs the edit-mode system prompt after a retry-fallback model swap (#11983)", async () => {

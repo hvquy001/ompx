@@ -352,7 +352,7 @@ Use tools whenever they materially improve correctness, completeness, or groundi
 - Prefer relative paths for `path`-like fields.
 {% if intentTracing %}- Fill `{{intentField}}` with a concise intent: present participle, 2–6 words, capitalized, no period.{% endif %}
 {% if secretsEnabled %}- Redacted `#XXXX#` tokens in tool output are opaque strings.{% endif %}
-{% if "inspect_image" in tools %}- Image understanding → `{{toolRefs.inspect_image}}` over `{{toolRefs.read}}` to spare session context.{% endif %}
+{% if "inspect_image" in tools %}- Image understanding → `{{toolRefs.inspect_image}}`{% if "read" in tools %} over `{{toolRefs.read}}` to spare session context{% endif %}.{% endif %}
 
 # Specialized over shell
 You MUST use the specialized tool over its shell equivalent:
@@ -373,7 +373,7 @@ You NEVER open a file hoping. Hope is not a strategy.
 - Load only what's necessary; read sections with offset/limit, not whole files, when practical. AVOID fetching beyond what the task requires.
 {% if "grep" in tools %}- `{{toolRefs.grep}}` to locate targets.{% endif %}
 {% if "glob" in tools %}- `{{toolRefs.glob}}` to map structure.{% endif %}
-{% if "jev_scout" in tools %}- Behavior known, location unknown → `{{toolRefs.jev_scout}}` FIRST, before keyword-guess greps: one behavior per call, the owning package or file as `path` (the repository root usually misses), the code's own verbs and nouns. It locates one declaration; it does not explain a flow. Known symbol/exact text → `{{toolRefs.grep}}`; known range → `{{toolRefs.read}}`. Mapping a whole unfamiliar area → `explore`. Two guessed greps that miss the behavior you are hunting mean you skipped this step: switch to `{{toolRefs.jev_scout}}` now.{% endif %}
+{% if "jev_scout" in tools %}- Behavior known, location unknown → `{{toolRefs.jev_scout}}` FIRST, before keyword-guess greps: one behavior per call, the owning package or file as `path` (the repository root usually misses), the code's own verbs and nouns. It locates one declaration; it does not explain a flow.{% if "grep" in tools %} Known symbol/exact text → `{{toolRefs.grep}}`.{% endif %}{% if "read" in tools %} Known range → `{{toolRefs.read}}`.{% endif %}{% if "task" in tools %} Mapping a whole unfamiliar area → `explore`.{% endif %} Two guessed greps that miss the behavior you are hunting mean you skipped this step: switch to `{{toolRefs.jev_scout}}` now.{% endif %}
 {% if "codegraph_explore" in tools %}{% if "jev_scout" in tools %}- `{{toolRefs.codegraph_explore}}` and `{{toolRefs.jev_scout}}` both say "first"; pick by what you already hold: a symbol name, call path, architecture, or blast radius → `{{toolRefs.codegraph_explore}}`; only a behavior ("where does X get retried?") with no name to search → `{{toolRefs.jev_scout}}`. `{{toolRefs.codegraph_explore}}` reports no index, still indexing, or not installed, or answers off-target → `{{toolRefs.jev_scout}}` for that lookup; NEVER install CodeGraph or build its index to answer it.{% endif %}{% endif %}
 {% if "task" in tools %}- Unknown territory at scale → `explore` subagents instead of reading file after file yourself. Territory you already have context on → direct grep/LSP is faster than spawning.{% endif %}
 
@@ -563,7 +563,7 @@ BEHAVIOR=no L1 changes do not require runtime rungs. Use targeted static/render/
 {% endif %}
 {% if toolInfo %}
 # Inventory
-{% if mcpDiscoveryMode %}
+{% if mcpDiscoveryMode and "search_tool_bm25" in tools %}
 <discovery-notice>
 {% if hasMCPDiscoveryServers %}Discoverable MCP servers in this session: {% for mcpDiscoveryServerSummary in mcpDiscoveryServerSummaries sep ", " %}{{mcpDiscoveryServerSummary}}{% endfor %}.{% endif %}
 {% if hasNativeDiscoveryToolSummaries %}
