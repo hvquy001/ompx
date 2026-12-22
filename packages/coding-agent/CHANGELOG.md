@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed `skill://` reads reporting “File not found” for bundled skills in standalone binaries.
 - Fixed turns stopping after a provider rate limit when the fallback model had a reduced set of tools.
 
 ## [1.11.11] - 2026-12-16

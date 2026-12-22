@@ -38,6 +38,20 @@ describe("SkillProtocolHandler", () => {
 			"Unknown skill: global-only\nAvailable: allowed",
 		);
 	});
+
+	it("serves embedded instructions without a backing file, but not for missing sidecars", async () => {
+		using tempDir = TempDir.createSync("@omp-embedded-skill-");
+		const skill = { ...createSkill(tempDir.path(), "embedded"), content: "# Hướng dẫn\n" };
+		const context = { skills: [skill] };
+		const router = InternalUrlRouter.instance();
+		expect(await router.locate("skill://embedded", context)).toBeNull();
+		const resource = await router.resolve("skill://embedded", context);
+		expect(resource.content).toBe(skill.content);
+		expect(resource.size).toBe(Buffer.byteLength(skill.content));
+		expect(resource.sourcePath).toBeUndefined();
+		await expect(router.resolve("skill://embedded/missing.md", context)).rejects.toThrow("File not found");
+	});
+
 	it("resolves bundled planning skills from the active snapshot", async () => {
 		using tempDir = TempDir.createSync("@omp-bundled-planning-");
 		const { skills } = await loadSkills({ cwd: tempDir.path() });

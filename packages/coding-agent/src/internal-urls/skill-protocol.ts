@@ -195,7 +195,8 @@ async function isStaleTarget(
 	stats: fsTypes.Stats | null,
 	host: SkillRediscoveryHost,
 ): Promise<boolean> {
-	if (!stats && !(await statIfExists(target.skill.filePath))) return true;
+	// Compiled binaries embed bundled Markdown as text, not as files under $bunfs.
+	if (!stats && target.skill.content === undefined && !(await statIfExists(target.skill.filePath))) return true;
 	return isSkillSuperseded(target.skill, host);
 }
 
@@ -276,7 +277,19 @@ async function locateSkillTarget(
 /** The file or directory resource at a located target; a target removed since it was located rejects with ENOENT. */
 async function readSkillTarget(url: InternalUrl, target: LocatedSkillTarget): Promise<InternalResource> {
 	const { skill, path: targetPath, stats } = target;
-	if (!stats) throw new Error(`File not found: ${targetPath}`);
+	if (!stats) {
+		// Only the instruction file has an embedded body, never a relative resource.
+		if (skill.content === undefined || targetPath !== path.resolve(skill.filePath) || skill.containRoot) {
+			throw new Error(`File not found: ${targetPath}`);
+		}
+		return {
+			url: url.href,
+			content: skill.content,
+			contentType: "text/markdown",
+			size: Buffer.byteLength(skill.content),
+			notes: [],
+		};
+	}
 
 	if (stats.isDirectory()) {
 		return buildDirectoryResource(url.href, targetPath);

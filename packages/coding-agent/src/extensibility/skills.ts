@@ -817,7 +817,7 @@ async function rediscoverHostSkills(host: SkillRediscoveryHost): Promise<readonl
 	});
 	const repointed: Skill[] = [];
 	for (const skill of host.skills) {
-		if (!(await isMissingFile(skill.filePath))) {
+		if (skill.content !== undefined || !(await isMissingFile(skill.filePath))) {
 			repointed.push(skill);
 			continue;
 		}
@@ -908,7 +908,7 @@ async function findRediscoveredSkill(
 	if (
 		held &&
 		held.filePath !== skill.filePath &&
-		!(await isMissingFile(held.filePath)) &&
+		(held.content !== undefined || !(await isMissingFile(held.filePath))) &&
 		!(await isSkillSuperseded(held, host))
 	) {
 		return held;
