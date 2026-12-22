@@ -30,6 +30,7 @@ import {
 	cfgModelLoopGuardEnabled,
 	cfgOmitThinking,
 	cfgThinkingProgressUpdates,
+	cfgThinkingTitles,
 	cfgProvidersAnthropicServerSideFallback,
 	cfgProvidersAnthropicCacheKeepalive,
 	cfgProvidersAnthropicDumpRefusals,
@@ -223,6 +224,7 @@ export function createSettingsAwareStreamFn(
 				...streamOptions?.loopGuard,
 			},
 			thinkingProgressUpdates: streamOptions?.thinkingProgressUpdates ?? cfgThinkingProgressUpdates.get(settings),
+			thinkingTitles: streamOptions?.thinkingTitles ?? cfgThinkingTitles.get(settings),
 			dumpRefusals: streamOptions?.dumpRefusals ?? cfgProvidersAnthropicDumpRefusals.get(settings),
 			anthropicCacheKeepalive:
 				streamOptions?.anthropicCacheKeepalive ?? cfgProvidersAnthropicCacheKeepalive.get(settings),

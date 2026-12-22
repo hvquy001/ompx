@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Claude 5.6 support for adaptive thinking, strict tool schemas, and streaming reasoning progress.
+
 ## [1.11.11] - 2026-12-16
 
 ### Fixed

@@ -101,7 +101,6 @@ import type {
 	SimpleStreamOptions,
 	StreamOptions,
 	ThinkingBudgets,
-	ThinkingDisplay,
 	ToolChoice,
 } from "./types";
 import { getHeaderCaseInsensitive, resolveCacheRetention } from "./utils";
@@ -1561,13 +1560,17 @@ function normalizeMandatoryReasoningOptions<TApi extends Api>(
 
 /**
  * Anthropic `thinking.display` for a request: an explicit `thinkingDisplay` wins; otherwise omitted
- * summaries beat progress updates, and `undefined` lets the provider apply its model-aware default.
+ * summaries beat titles, then progress updates. `undefined` keeps the model-aware default.
  */
 export function resolveAnthropicThinkingDisplayOption(
-	options?: Pick<SimpleStreamOptions, "thinkingDisplay" | "hideThinkingSummary" | "thinkingProgressUpdates">,
-): ThinkingDisplay | "updates" | undefined {
+	options?: Pick<
+		SimpleStreamOptions,
+		"thinkingDisplay" | "hideThinkingSummary" | "thinkingTitles" | "thinkingProgressUpdates"
+	>,
+): AnthropicOptions["thinkingDisplay"] {
 	if (options?.thinkingDisplay) return options.thinkingDisplay;
 	if (options?.hideThinkingSummary) return "omitted";
+	if (options?.thinkingTitles) return "titles";
 	return options?.thinkingProgressUpdates ? "updates" : undefined;
 }
 
@@ -1672,7 +1675,6 @@ function mapOptionsForApi<TApi extends Api>(
 
 	switch (model.api) {
 		case "anthropic-messages": {
-			// Omitted summaries win; progress updates replace them where the model writes them.
 			const thinkingDisplay = resolveAnthropicThinkingDisplayOption(options);
 			// Explicitly disable thinking when reasoning is not specified, the caller
 			// disabled it, an external scratchpad replaces it, or the model doesn't

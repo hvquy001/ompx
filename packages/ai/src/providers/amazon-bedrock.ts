@@ -1780,6 +1780,7 @@ function buildAdditionalModelRequestFields(
 		if (model.compat.disabledThinking === "disabled") {
 			return { thinking: { type: "disabled" }, output_config: { effort: "low" } };
 		}
+		if (model.compat.disabledThinking === "low-effort") return { output_config: { effort: "low" } };
 		return undefined;
 	}
 

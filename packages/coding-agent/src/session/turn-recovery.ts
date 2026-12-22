@@ -45,6 +45,7 @@ import { isEvalStateContext } from "../eval/state";
 import emptyStopRetryTemplate from "../prompts/system/empty-stop-retry.md" with { type: "text" };
 import interruptedStreamResumeTemplate from "../prompts/system/interrupted-stream-resume.md" with { type: "text" };
 import malformedFunctionCallRetryTemplate from "../prompts/system/malformed-function-call-retry.md" with { type: "text" };
+import schemaEnforcementRetryTemplate from "../prompts/system/schema-enforcement-retry.md" with { type: "text" };
 import streamStallContinueTemplate from "../prompts/system/stream-stall-continue.md" with { type: "text" };
 import unexpectedStopRetryTemplate from "../prompts/system/unexpected-stop-retry.md" with { type: "text" };
 import {
@@ -120,6 +121,8 @@ const UNEXPECTED_STOP_MAX_RETRIES = 3;
 const UNEXPECTED_STOP_TIMEOUT_MS = 15_000;
 const EMPTY_STOP_MAX_RETRIES = 3;
 const MALFORMED_FUNCTION_CALL_MAX_RETRIES = 3;
+/** Every attempt is a full billed generation, and a schema the model keeps missing rarely starts matching. */
+const SCHEMA_ENFORCEMENT_MAX_RETRIES = 3;
 const STREAM_STALL_CONTINUE_MAX_RETRIES = 3;
 const GENERIC_ABORT_MAX_RETRIES = 2;
 const SIBLING_UNBLOCK_BUFFER_MS = 1_000;
@@ -300,6 +303,15 @@ export interface RecoveryCompactionResult {
 }
 
 type RequestBodyReadTimeoutRecovery = "not-applicable" | "handled-retry" | "handled-terminal";
+
+/**
+ * Whether the model's output never matched a strict tool schema (Anthropic
+ * `schema_enforcement_failed`), so nothing in the turn may run. The reason moves
+ * to `category` when the agent loop drops an unfinished call.
+ */
+function isSchemaEnforcementFailure({ stopDetails }: AssistantMessage): boolean {
+	return stopDetails?.type === "schema_enforcement_failed" || stopDetails?.category === "schema_enforcement_failed";
+}
 
 /** Capabilities borrowed from the owning AgentSession. */
 export interface TurnRecoveryHost {
@@ -790,13 +802,15 @@ export class TurnRecovery {
 	 * rendered, so {@link isRetryableError} refuses to replay the turn and the
 	 * session stopped on a pinned error. Nothing ran and nothing needs
 	 * replaying: keep the failed turn in context so the model sees its own
-	 * output, append a corrective developer message, and resume. Bounded per
-	 * prompt; past the cap the error surfaces as before.
+	 * output, append a corrective developer message, and resume. An Anthropic
+	 * schema enforcement failure after committed text takes the same path. Bounded
+	 * per prompt; past the cap the error surfaces as before.
 	 */
 	handleMalformedFunctionCallStop(message: AssistantMessage): boolean {
 		if (message.stopReason !== "error") return false;
 		const id = this.#classifyRetryMessage(message);
-		if (!AIError.is(id, AIError.Flag.MalformedFunctionCall)) {
+		const schemaEnforcementFailure = isSchemaEnforcementFailure(message);
+		if (!schemaEnforcementFailure && !AIError.is(id, AIError.Flag.MalformedFunctionCall)) {
 			this.#malformedFunctionCallRetryCount = 0;
 			return false;
 		}
@@ -823,10 +837,13 @@ export class TurnRecovery {
 			content: [
 				{
 					type: "text",
-					text: prompt.render(malformedFunctionCallRetryTemplate, {
-						retryCount: this.#malformedFunctionCallRetryCount,
-						maxRetries: MALFORMED_FUNCTION_CALL_MAX_RETRIES,
-					}),
+					text: prompt.render(
+						schemaEnforcementFailure ? schemaEnforcementRetryTemplate : malformedFunctionCallRetryTemplate,
+						{
+							retryCount: this.#malformedFunctionCallRetryCount,
+							maxRetries: MALFORMED_FUNCTION_CALL_MAX_RETRIES,
+						},
+					),
 				},
 			],
 			attribution: "agent",
@@ -3020,9 +3037,13 @@ export class TurnRecovery {
 		// (every rotation sets switchedCredential and skips it), so without
 		// this last resort a provider-wide usage cap never fails over to the
 		// configured chain.
+		// Discarded whole and resent, so its unrun calls are never preserved below.
+		const schemaEnforcementFailure = isSchemaEnforcementFailure(message);
 		const maxRetries = this.#isBoundedThinkingStreamClose(message)
 			? Math.min(retrySettings.maxRetries, 1)
-			: retrySettings.maxRetries;
+			: schemaEnforcementFailure
+				? Math.min(retrySettings.maxRetries, SCHEMA_ENFORCEMENT_MAX_RETRIES)
+				: retrySettings.maxRetries;
 		const errorMessage = message.errorMessage || "Unknown error";
 		const id = this.#classifyRetryMessage(message);
 		// The transport already spent this model's retry budget on the status:
@@ -3040,7 +3061,8 @@ export class TurnRecovery {
 			requestProvider !== model.provider;
 		const preserveFailedTurn =
 			options?.preserveFailedTurn === true ||
-			((classifierRefusal || AIError.is(id, AIError.Flag.MalformedFunctionCall) || AIError.retriable(id)) &&
+			(!schemaEnforcementFailure &&
+				(classifierRefusal || AIError.is(id, AIError.Flag.MalformedFunctionCall) || AIError.retriable(id)) &&
 				this.#unexecutedToolCallsReplaySafe(message));
 		const rateLimitReason = parseRateLimitReason(errorMessage);
 		// Transient failures (dropped streams, aborted sockets, 5xx, overload)

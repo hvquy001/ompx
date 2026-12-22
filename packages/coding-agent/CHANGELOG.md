@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Claude Opus 5.6 and Sonnet 5.6 with automatic effort selection and optional thinking titles.
+
 ### Fixed
 
 - Fixed `skill://` reads reporting “File not found” for bundled skills in standalone binaries.

@@ -10,47 +10,46 @@
 # task.agentAdvisor, task.disabledAgents, task.maxEffort.
 # Agent definitions go in agents/<name>.md (same format as ~/.omp/agent/agents).
 #
-# Subagent routing (seeded 2026-09-23 from codemc ~/.omp/agent/config.yml;
-# migrated 2026-09-24 to gpt-6-sol/gpt-6-luna, claude-fable-5-1, claude-opus-5-5).
+# Subagent routing.
 task:
   agentModelOverrides:
-    browser_qa: anthropic/claude-sonnet-5-5:medium
-    designer: anthropic/claude-opus-5-5
+    browser_qa: anthropic/claude-sonnet-5-6:medium
+    designer: anthropic/claude-opus-5-6
     explore: openai-codex/gpt-5.6-luna:medium
-    frontend_ui: anthropic/claude-sonnet-5-5:xhigh
+    frontend_ui: anthropic/claude-sonnet-5-6:xhigh
     oracle: openai-codex/gpt-6-astra:xhigh
     plan: anthropic/claude-fable-5-1:high
     qa: openai-codex/gpt-6-sol:medium
-    quick_task: anthropic/claude-sonnet-5-5:medium
+    quick_task: anthropic/claude-sonnet-5-6:medium
     reviewer: openai-codex/codex-auto-review
     scout: tnx/scout
-    task: anthropic/claude-sonnet-5-5:high
+    task: anthropic/claude-sonnet-5-6:high
     tester: openai-codex/gpt-6-sol:medium
-    ui_ux_reviewer: anthropic/claude-opus-5-5
-    ux_copywriter: anthropic/claude-opus-5-5
+    ui_ux_reviewer: anthropic/claude-opus-5-6
+    ux_copywriter: anthropic/claude-opus-5-6
   agentAdvisor:
     task: "off"
 
 # Fallbacks for subagent models; merged per key with each machine's chains.
 retry:
   fallbackChains:
-    anthropic/claude-opus-5-5:
+    anthropic/claude-opus-5-6:
       - openai-codex/gpt-6.1-sol:medium
     task:
       - openai-codex/gpt-6-sol:medium
       - openai-codex/gpt-6-luna:xhigh
-      - anthropic/claude-opus-5-5
+      - anthropic/claude-opus-5-6
       - openai-codex/gpt-6-astra:medium
     quick_task:
       - openai-codex/gpt-6-luna:xhigh
-      - anthropic/claude-opus-5-5
+      - anthropic/claude-opus-5-6
       - openai-codex/gpt-6-astra:medium
     plan:
       - anthropic/claude-fable-5-1:high
-      - anthropic/claude-opus-5-5:max
+      - anthropic/claude-opus-5-6:max
       - openai-codex/gpt-5.5:xhigh
     scout:
       - openai-codex/gpt-5.3-codex-spark
       - anthropic/claude-haiku-4-5
     tnx/openrouter/deepseek/deepseek-v4.1-flash:
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high

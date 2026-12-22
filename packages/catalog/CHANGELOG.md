@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Claude Opus 5.6 and Sonnet 5.6 for Anthropic API keys and Anthropic OAuth.
+
+### Changed
+
+- Anthropic now defaults to Claude Opus 5.6.
+
 ### Fixed
 
 - Fixed a crash when switching to Gemini 4 Neon on Antigravity CLI.

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude 5.6 has enough output space to finish native compaction summaries at high reasoning efforts.
+
 ## [1.11.11] - 2026-12-16
 
 ### Added
