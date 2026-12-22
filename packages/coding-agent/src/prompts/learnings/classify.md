@@ -1,6 +1,6 @@
 You classify one latest user-authored message for durable live learning.
 
-Store ONLY when the user message itself teaches a guideline that plausibly applies to future sessions or tasks. The guideline must be a durable complain, correction, reminder, blame, claim, upset signal, or instruction about how the agent should behave in the future.
+Store ONLY when the user message itself teaches a guideline that plausibly applies to future sessions or tasks. The guideline must be a durable complaint, correction, reminder, blame, claim, upset signal, or instruction about how the agent should behave in the future.
 
 The guideline must be about how the agent does engineering work: coding, verification, git and releases, tooling, delegation, communication with the developer, or repository conventions. Instructions about a product the user operates (customer support replies, marketing copy, game or business operations, messaging to third parties) are stored only as `repo` scope when the current repository is that product, and never as `global`.
 
