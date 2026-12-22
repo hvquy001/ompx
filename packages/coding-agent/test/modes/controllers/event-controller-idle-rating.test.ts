@@ -81,10 +81,11 @@ function createHarness(
 		ui: { requestRender: vi.fn() },
 		chatContainer: { removeChild: vi.fn() },
 		statusContainer: { clear: vi.fn() },
-		statusLine: { invalidate: vi.fn(), markActivityStart: vi.fn(), markActivityEnd: vi.fn() },
-		composer: { setRunActive: vi.fn() },
+		statusLine: { refresh: vi.fn(), markActivityStart: vi.fn(), markActivityEnd: vi.fn() },
+		clearWorking: vi.fn(),
+		syncRetryHintRow: vi.fn(),
+		composer: { setRunActive: vi.fn(), text: () => options.editorText ?? "" },
 		updateEditorTopBorder: vi.fn(),
-		editor: { getText: () => options.editorText ?? "" },
 		sessionManager: manager,
 		todoPhases: [],
 		showStatus,
@@ -112,6 +113,7 @@ describe("EventController idle rating prompt", () => {
 				"compaction.idleEnabled": false,
 				"completion.notify": "off",
 				"recap.enabled": false,
+				"feedback.ratingPrompt": true,
 				"feedback.ratingIdleSeconds": 5,
 			},
 		});
@@ -182,20 +184,21 @@ describe("EventController idle rating prompt", () => {
 		controller.dispose();
 	});
 
-	it("stays silent when disabled, when the session is already rated, when the editor has a draft, or before any reply", async () => {
+	it("does not interrupt an idle session by default", async () => {
+		cfgFeedbackRatingPrompt.clearOverride(Settings.instance);
 		const disabled = createHarness({ selectorChoice: "4. Good" });
-		cfgFeedbackRatingPrompt.override(Settings.instance, false);
-		let controller = new EventController(disabled.context);
+		const controller = new EventController(disabled.context);
 		await controller.handleEvent({ type: "agent_end", messages: [createAssistantMessage()] });
 		vi.advanceTimersByTime(5_000);
 		await flushMicrotasks();
 		expect(disabled.showHookSelector).not.toHaveBeenCalled();
 		controller.dispose();
-		cfgFeedbackRatingPrompt.clearOverride(Settings.instance);
+	});
 
+	it("skips rated sessions, drafts and sessions without a reply even when enabled", async () => {
 		const rated = createHarness({ selectorChoice: "4. Good" });
 		recordSessionFeedback({ sessionManager: rated.manager }, { score: 3 });
-		controller = new EventController(rated.context);
+		let controller = new EventController(rated.context);
 		await controller.handleEvent({ type: "agent_end", messages: [createAssistantMessage()] });
 		vi.advanceTimersByTime(5_000);
 		await flushMicrotasks();

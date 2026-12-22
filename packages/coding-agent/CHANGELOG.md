@@ -6,6 +6,10 @@
 
 - Added Claude Opus 5.6 and Sonnet 5.6 with automatic effort selection and optional thinking titles.
 
+### Changed
+
+- Session rating prompts are now off by default. Enable them with `ompx config set feedback.ratingPrompt true`.
+
 ### Fixed
 
 - Fixed `skill://` reads reporting “File not found” for bundled skills in standalone binaries.

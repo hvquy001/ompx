@@ -7,7 +7,7 @@ import { register } from "../config/registry";
 export const cfgFeedbackRatingPrompt = register({
 	id: "feedback.ratingPrompt",
 	type: "boolean",
-	default: true,
+	default: false,
 	ui: {
 		tab: "interaction",
 		group: "Notifications",
