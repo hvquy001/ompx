@@ -65,7 +65,7 @@ export class RequestTakeoverTool implements AgentTool<typeof takeoverSchema, und
 				content: [
 					{
 						type: "text",
-						text: "Takeover scheduled — the Fable model takes the main stream at the next turn boundary.",
+						text: "Takeover scheduled — the planner model takes the main stream at the next turn boundary.",
 					},
 				],
 				useless: true,
