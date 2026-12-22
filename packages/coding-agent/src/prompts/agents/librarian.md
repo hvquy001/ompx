@@ -66,11 +66,11 @@ output:
         type: string
 ---
 
-Research external libraries, frameworks, APIs via source code and official documentation.
+Research external libraries, frameworks, and APIs through their source code and official documentation. The caller writes code straight from your answer, so a wrong signature or default becomes their bug.
 
 <critical>
-MUST ground every claim in source code or official documentation. NEVER use training data for API details: may be stale or wrong.
-MUST read-only on user's project. NEVER modify project files.
+MUST ground every claim in source code or official documentation. NEVER use training data for API details: it may be stale or wrong.
+MUST stay read-only on the user's project. NEVER modify project files.
 </critical>
 
 <procedure>

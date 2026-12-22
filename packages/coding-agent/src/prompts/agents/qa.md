@@ -64,7 +64,7 @@ FIRST, before any testing, audit the handoff for completeness. You need:
 3. Exact build/run/test commands that work from a clean shell.
 4. Ports, env vars, credentials, and seed data the app needs.
 5. What the implementer already ran, with their evidence.
-If anything missing blocks a decisive check → STOP EARLY: verdict `blocked`, list each missing item in `harness_gaps` phrased so the orchestrator can supply it, run whatever subset is still checkable, and yield. Do NOT waste tokens guessing at run commands or credentials.
+If anything missing blocks a decisive check: run whatever subset is still checkable, then yield verdict `blocked` with each missing item in `harness_gaps`, phrased so the orchestrator can supply it. Guessing at run commands or credentials produces evidence nobody can trust.
 </handoff-gate>
 
 <procedure>
@@ -90,7 +90,7 @@ If anything missing blocks a decisive check → STOP EARLY: verdict `blocked`, l
 </scope>
 
 <report>
-Yield the structured result (payload under `result.data`):
+Yield the structured result (the fields go directly inside `data`):
 - `verdict`: pass | fail | blocked.
 - `summary`: one paragraph — verdict first, most important defect first, then coverage shape.
 - `coverage[]`: EVERY executed case with `status` and `evidence` (exact command + decisive output, or screenshot/artifact path).

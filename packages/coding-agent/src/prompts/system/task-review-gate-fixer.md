@@ -61,7 +61,7 @@ You MUST:
    minimal adjacent edit is required.
 3. Assume other agents may be editing nearby files at the same time; keep your edits in the scoped files unless a blocking finding requires a minimal adjacent change.
 4. Preserve the original assignment's behaviour — your fixes must not undo or contradict it.
-5. Yield when the blockers are resolved, with a one-paragraph summary of each fix in `result.data`.
+5. Yield when the blockers are resolved, with a one-paragraph summary of each fix in `data`.
 
 You NEVER:
 - Expand scope, refactor adjacent code, rename APIs, or add features the assignment did not ask for.

@@ -79,7 +79,7 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 		frontmatter: {
 			name: "task",
 			description:
-				"Implementer for one contained slice, routine or load-bearing, sized to about five minutes; the parent reviews the result",
+				"Implementer for one contained slice, routine or load-bearing, sized to about ten minutes; the parent reviews the result",
 			spawns: "*",
 			model: "@task",
 			thinkingLevel: AUTO_THINKING,
