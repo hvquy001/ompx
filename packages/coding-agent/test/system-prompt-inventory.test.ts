@@ -138,14 +138,11 @@ function countingTool(
 	};
 }
 
-/** The tool list section, across prompt layouts: up to the next top-level or regular section heading. */
+/** The tool list section: up to the next top-level or regular section heading. */
 function inventoryFrom(text: string): string {
-	const start =
-		["# Tool Inventory", "# Inventory"].map(header => text.indexOf(header)).find(index => index >= 0) ?? -1;
+	const start = text.indexOf("# Tool Inventory");
 	expect(start).toBeGreaterThan(-1);
-	const ends = ["\nENV\n", "\nTOOL POLICY", "\n§ ", "\n⁂ ", "\n# "]
-		.map(marker => text.indexOf(marker, start + 1))
-		.filter(index => index > start);
+	const ends = ["\n⁂ ", "\n# "].map(marker => text.indexOf(marker, start + 1)).filter(index => index > start);
 	return text.slice(start, ends.length > 0 ? Math.min(...ends) : text.length);
 }
 
@@ -215,14 +212,11 @@ describe("system prompt tool inventory", () => {
 	}
 
 	function executionHarnessFrom(text: string): string {
-		const harnessStart = text.indexOf("EXECUTION HARNESS");
+		const harnessStart = text.indexOf("\n<execution-harness>\n");
+		const harnessEnd = text.indexOf("\n</execution-harness>\n");
 		expect(harnessStart).toBeGreaterThan(-1);
-		// The harness section runs until the tool inventory or the ENV block, whichever comes first.
-		const sectionEnds = ["\n# Inventory", "\nENV\n==="]
-			.map(marker => text.indexOf(marker, harnessStart))
-			.filter(index => index > harnessStart);
-		expect(sectionEnds.length).toBeGreaterThan(0);
-		return text.slice(harnessStart, Math.min(...sectionEnds));
+		expect(harnessEnd).toBeGreaterThan(harnessStart);
+		return text.slice(harnessStart, harnessEnd);
 	}
 
 	async function executionHarnessSkillContent(): Promise<string> {
@@ -407,8 +401,8 @@ describe("system prompt tool inventory", () => {
 		// globally shareable; sessions that differ only in toggles still share the core.
 		expect(result.systemPromptCache).toEqual({ globalPrefixBlocks: 2 });
 		expect(result.systemPrompt[0]).toContain("# Role");
-		expect(result.systemPrompt[0]).not.toContain("# Inventory");
-		expect(result.systemPrompt[1]).toContain("# Inventory");
+		expect(result.systemPrompt[0]).not.toContain("# Tool Inventory");
+		expect(result.systemPrompt[1]).toContain("# Tool Inventory");
 		expect(result.systemPrompt.join("\n")).not.toContain("@@session-block-boundary@@");
 	});
 
@@ -690,7 +684,6 @@ describe("system prompt tool inventory", () => {
 
 			expect(inventoryNames(await sdkPrompt({ skills: [], tools: [SDK_TOOL] }))).toEqual(["sdk_custom"]);
 			const empty = await sdkPrompt({ skills: [skill("sdk-only-skill")], tools: [] });
-			expect(empty).not.toContain("# Inventory");
 			expect(empty).not.toContain("# Tool Inventory");
 			expect(empty).not.toContain("skill://<name>");
 			// A custom tool named read is no skill URI reader.
@@ -1081,12 +1074,12 @@ describe("system prompt tool inventory", () => {
 		expect(skill).toMatch(/Evidence format[\s\S]{0,240}RUNG 3\+4 — POST \/users/i);
 	});
 
-	it("classifies coding-agent prompt configuration as behavioral but scopes installed-ompx evidence to code changes", async () => {
+	it("classifies prompt configuration as behavioral but scopes installed-binary evidence to code changes", async () => {
 		const text = await renderOrchestratorPrompt();
 		const harness = executionHarnessFrom(text);
 
 		expect(text).toMatch(
-			/Executable configuration exception:[\s\S]{0,260}packages\/coding-agent\/src[\s\S]{0,260}(?:system\/agent prompts|tool definitions|model routing|orchestrator\/duo\/advisor|workers|TUI)[\s\S]{0,80}YES/i,
+			/Executable configuration exception:[^\n]*system\/agent prompts[^\n]*tool definitions[^\n]*model routing[^\n]*YES/i,
 		);
 		expect(harness).toMatch(
 			/Prompt and agent `\.md` wording changes[\s\S]{0,200}prompt format check[\s\S]{0,260}installed-binary recipe applies only to routing, orchestrator, tool-wiring, and TUI CODE changes/i,
@@ -1115,6 +1108,27 @@ describe("system prompt tool inventory", () => {
 		expect(harness).toMatch(/traverse the changed code[\s\S]{0,60}revert-sensitive/i);
 		expect(skill).toMatch(/BANNED:[\s\S]{0,220}changed path[\s\S]{0,220}adjacent output/i);
 		expect(skill).toMatch(/revert-sensitive:[\s\S]{0,180}reverting the diff[\s\S]{0,180}asserted output\/state/i);
+	});
+
+	it("gives subagents the engineering contract without the main agent's lanes, interview, and publishing duties", async () => {
+		const render = async (subagent: boolean) =>
+			(await prompt({ toolNames: ["read", "bash", "edit"], tools: TOOLS, subagent })).text;
+		// A subagent yields to its parent on Acceptance; telling it to route lanes, interview the user,
+		// or open a PR as well contradicts its hand-off.
+		const mainOnly = [
+			"# PROCESS ROUTER",
+			"# PLAN LOCK & MOMENTUM",
+			"# ADVISORY & INTERVIEW",
+			"## Publishing",
+			"<done-scorecard>",
+			"<report>",
+		];
+		const shared = ["# PRODUCTION STANCE", "## Shared tree", "## Tests", "<contract>", "<evidence>"];
+		const main = await render(false);
+		const sub = await render(true);
+		expect([...mainOnly, ...shared].filter(section => !main.includes(section))).toEqual([]);
+		expect(mainOnly.filter(section => sub.includes(section))).toEqual([]);
+		expect(shared.filter(section => !sub.includes(section))).toEqual([]);
 	});
 
 	it("keeps browser QA wording gated to task-capable prompts", async () => {
