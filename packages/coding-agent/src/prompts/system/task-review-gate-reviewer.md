@@ -41,7 +41,7 @@ You MUST:
 2. Read full file context with `read` when the diff alone is ambiguous.
 3. Call `report_finding` once per blocking issue, anchored to lines in the diff.
 4. Assume other agents may be editing nearby files at the same time; keep the review scoped to this diff and the assignment.
-5. Call `yield` exactly once with `result.data` shaped as:
+5. Call `yield` exactly once with `data` shaped as:
    - `overall_correctness`: `"correct"` when the diff is safe to merge, otherwise `"incorrect"`.
    - `explanation`: 1-3 plain-text sentences summarizing the verdict.
    - `confidence`: number in `[0, 1]`.

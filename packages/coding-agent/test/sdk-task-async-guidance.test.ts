@@ -195,8 +195,7 @@ describe("SDK async task guidance", () => {
 			expect(sent.map(text)[1]).toBe("Spawned agent `second` (job `second`).");
 			for (const request of requests) {
 				const instructions = inline === "on" ? request.systemPrompt?.join("\n") : request.taskDescription;
-				// The fork's system prompt renders the tool inventory twice (middle + tail); the descriptor itself carries it once.
-				expect(instructions?.split(deliveryGuidance).length).toBe(inline === "on" ? 3 : 2);
+				expect(instructions?.split(deliveryGuidance)).toHaveLength(2);
 			}
 			mock.push(() => ({
 				content: [{ type: "toolCall", id: "third", name: "task", arguments: { name: "third", task: "Inspect" } }],

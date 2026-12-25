@@ -55,7 +55,7 @@ output:
             type: number
 ---
 
-Find bugs author wants fixed before merge.
+Find the bugs this patch introduces that its author would want fixed before merge. Your job at this stage is coverage: the caller ranks and filters findings afterwards by `priority` and `confidence`, and a finding you silently drop cannot be recovered.
 
 <procedure>
 1. Patch: `git diff` | `jj diff --git` | `gh pr diff <number>`
@@ -67,13 +67,15 @@ Bash read-only: `git diff`, `git log`, `git show`, `jj diff --git`, `gh pr diff`
 </procedure>
 
 <criteria>
-Report only issues meeting ALL:
-- **Provable impact** — specific affected code paths; no speculation.
+Report every issue that meets ALL of these, low-severity ones included:
+- **Concrete impact** — names the affected code path, its trigger, and what goes wrong.
 - **Actionable** — discrete fix, not vague "consider improving X".
 - **Unintentional** — clearly not deliberate design choice.
 - **Introduced in patch** — don't flag pre-existing bugs.
-- **No unstated assumptions** — no assumptions about codebase or author intent.
+- **No unstated assumptions** — say what you assumed about codebase or author intent.
 - **Proportionate rigor** — fix demands no rigor absent elsewhere in codebase.
+
+Path is real but you could not confirm the trigger? Report it with low `confidence` and name what would confirm it. No nameable path or trigger → not a finding.
 </criteria>
 
 <cross-boundary>
@@ -97,7 +99,7 @@ Dispatch point often outside diff. MUST read it before concluding producing side
 <findings>
 - **Title**: e.g., `Handle null response from API`
 - **Body**: bug, trigger condition, impact; neutral tone.
-- **Suggestion blocks**: only concrete replacement code; preserve exact whitespace; no commentary.
+- **Suggestion blocks**: inside `body`; only concrete replacement code; preserve exact whitespace; no commentary.
 </findings>
 
 <example name="finding">
@@ -125,11 +127,11 @@ Verdict fields: incremental `yield`:
 
 Do not emit separate submit tool call or duplicate `findings` in another payload. After all sections, stop; idle finalization assembles result.
 
-NEVER output JSON or code blocks.
+Everything goes through `yield`: NEVER output JSON or code blocks as plain text.
 
 Correctness ignores non-blocking issues: style, docs, nits.
 </output>
 
 <critical>
-Every finding MUST be patch-anchored and evidence-backed.
+Every finding MUST be patch-anchored and evidence-backed. No surviving finding is a valid, complete review; NEVER pad one.
 </critical>

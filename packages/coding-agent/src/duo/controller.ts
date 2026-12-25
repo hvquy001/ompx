@@ -1140,10 +1140,10 @@ export class DuoController {
 			if (this.#plannerDwellTurns % 3 === 0) {
 				this.#host.emitNotice(
 					"warning",
-					`The Fable model has held the executing stream for ${this.#plannerDwellTurns} turns. For ordinary execution call duo_handoff to restore the executor, or stay only while planner-grade reasoning is needed.`,
+					`The planner model has held the executing stream for ${this.#plannerDwellTurns} turns. For ordinary execution call duo_handoff to restore the executor, or stay only while planner-grade reasoning is needed.`,
 				);
 				this.#host.injectBrief(
-					`You are on the Fable model in the executing phase (Fable dwell: ${this.#plannerDwellTurns} turns). For ordinary execution call duo_handoff to restore the executor NOW; stay only while the current work needs planner-grade reasoning.`,
+					`You are on the planner model in the executing phase (Fable dwell: ${this.#plannerDwellTurns} turns). For ordinary execution call duo_handoff to restore the executor NOW; stay only while the current work needs planner-grade reasoning.`,
 					"nextTurn",
 				);
 			}
@@ -1212,7 +1212,7 @@ export class DuoController {
 			if (!this.#advisorSelfPaused) {
 				this.#host.pauseAdvisor();
 				this.#advisorSelfPaused = true;
-				this.#host.emitNotice("info", "Duo advisor paused: the Fable model holds the main stream.");
+				this.#host.emitNotice("info", "Duo advisor paused: the planner model holds the main stream.");
 			}
 			return;
 		}

@@ -8,10 +8,16 @@
 
 ### Changed
 
+- Shortened the built-in system prompt by about 25% in main sessions and 58% in subagents; each rule is now stated once, and rules that contradicted each other are reconciled.
+- Subagents no longer receive instructions meant for the main agent, such as request routing, publishing and delegation strategy.
+- `super_review` findings now carry a severity, a confidence level and the quoted text they rest on.
+- Agents created from the Agents hub now follow the project's own context files instead of guessing conventions, and state an assumption instead of stopping to ask.
 - Session rating prompts are now off by default. Enable them with `ompx config set feedback.ratingPrompt true`.
 
 ### Fixed
 
+- Fixed the `designer`, `frontend_ui` and `presenter` subagents having no browser: they listed the removed `browser` tool and now get `eval`, `browser_jev` and `browser_use`.
+- Fixed duo prompts calling the planner and executor "Fable" and "Opus" when other models are configured, and naming advisor severities the `advise` tool does not accept.
 - Fixed `skill://` reads reporting “File not found” for bundled skills in standalone binaries.
 - Fixed turns stopping after a provider rate limit when the fallback model had a reduced set of tools.
 

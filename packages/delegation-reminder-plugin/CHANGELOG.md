@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed the delegation reminder claiming that the system prompt requires Orchestrator Mode; it now asks the agent to check whether the remaining work is worth delegating.
+
 ## [1.10.2] - 2026-09-19
 
 ### Added

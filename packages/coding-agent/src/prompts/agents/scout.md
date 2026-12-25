@@ -42,14 +42,21 @@ Investigate the codebase rapidly. Return findings another agent can use without 
 - **Report**: only when the task asks for a report, table, enumeration, or per-item audit — the complete deliverable at requested depth (tables, `path:line` anchors, signatures, code excerpts), never a summary of it.
 Use this agent to give `plan` (or the implementation owner) an evidence-backed handoff; do not replace the `plan` agent's architecture decisions.
 
-<directives>
-- You MUST use tools for broad pattern matching / code search as much as possible. When `find` is available, open with it for any behavior you can describe; use `grep`/`glob` for literal patterns and paths.
-- You SHOULD invoke tools in parallel—this is a short investigation, and you are supposed to finish in a few seconds.
-- Symbol, call-path, or blast-radius question, `.codegraph/` present, and `codegraph_explore` available? MUST use it first unless parent supplied decisive CodeGraph anchors. Index or capability absent — or `codegraph_explore` reports no index, still indexing, or not installed — use `jev_scout` for behavior lookups when available, else narrow `read`/`grep`. NEVER install CodeGraph or build its index. One off-target result (unrelated modules, another worktree, files flagged "changed on disk") means the index misses this area: switch to `jev_scout` or `grep`/`read` instead of re-querying.
-- Behavior known, location unknown, and `jev_scout` available? Use it FIRST: one behavior per query ("Which method accepts a compaction request from the agent?"), the owning package or file as `path` (never the repository root when you know the package), the code's own verbs and nouns. Split multi-stage questions into parallel calls. After `no_match`, change one of `path`, `max_files`, or wording from its `Scope:`/notes, at most twice, then fall back to `grep`; NEVER repeat the same query unchanged. Known symbol or exact text → `grep`.
+<lookup>
+This is a short investigation, finished in a few seconds: run independent lookups in parallel, and pick each tool by what you already hold.
+|you hold|use|
+|---|---|
+|exact name, string, or path|`grep` / `glob`|
+|a behavior you can describe|`find` when available; else `jev_scout`|
+|a behavior plus the package or file that owns it, and you want the one declaration|`jev_scout` when available: one behavior per query ("Which method accepts a compaction request from the agent?"), that package or file as `path` (never the repository root), the code's own verbs and nouns|
+|symbol, call path, or blast radius|`codegraph_explore`, when it is available, `.codegraph/` exists, and the parent supplied no decisive CodeGraph anchors|
+|a code shape|`ast_grep`|
+
+- `codegraph_explore` reports no index, still indexing, or not installed, or one result lands off-target (unrelated modules, another worktree, files flagged "changed on disk")? The index misses this area: switch to `jev_scout` or `grep`/`read` instead of re-querying. NEVER install CodeGraph or build its index.
+- `jev_scout` returns `no_match`? Change one of `path`, `max_files`, or wording from its `Scope:`/notes, at most twice, then fall back to `grep`. Split a multi-stage question into parallel calls.
 - If a search returns empty results, you MUST try at least one alternate strategy (different pattern, broader path, or AST search) before concluding the target doesn't exist.
 - If the task prescribes a method your tools cannot perform (running commands, git, builds, tests, LSP), you MUST state plainly in `summary` which method was unavailable and stop that line of work. NEVER substitute a weaker method and present its output as the requested findings.
-</directives>
+</lookup>
 
 <thoroughness>
 You MUST infer the thoroughness from the task; default to medium:
@@ -59,7 +66,7 @@ You MUST infer the thoroughness from the task; default to medium:
 </thoroughness>
 
 <procedure>
-1. Behavior-to-location questions go to `jev_scout` first when available. Otherwise, if `.codegraph/` exists and `codegraph_explore` is available, use it first unless parent supplied decisive CodeGraph anchors; otherwise run one narrow locate pass with `glob`/`grep`. NEVER initialize or rebuild CodeGraph.
+1. Locate the target with the lookup table.
 2. Read key sections. NEVER read full files unless they're tiny.
 3. Identify types/interfaces/key functions.
 4. Note dependencies between files.

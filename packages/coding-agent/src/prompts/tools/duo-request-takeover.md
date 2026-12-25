@@ -7,7 +7,7 @@ Use `purpose: "recover"` (the default) when:
 
 Use `purpose: "plan"` when:
 - A user prompt introduces scope, architecture, or product ambiguity that needs the planner before execution digs in.
-- The current request is plan-shaped and should return the Fable model to planning rather than recover from executor failure.
+- The current request is plan-shaped and should return the planner model to planning rather than recover from executor failure.
 - The executor should stop before implementation calcifies around a wrong structure.
 
 Recover cooldown may convert a recover request into high-severity advice instead of takeover. Planning takeover does not use recover cooldown.

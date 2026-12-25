@@ -74,7 +74,8 @@ describe("bundled task agents", () => {
 		expect(designers).toHaveLength(1);
 
 		const designer = designers[0];
-		expect(designer?.tools ?? []).toContain("browser");
+		// `browser` is an eval prelude, not a tool: browser verification needs `eval` or a browser_* tool.
+		expect(designer?.tools).toEqual(expect.arrayContaining(["eval", "browser_jev", "browser_use"]));
 		expect(designer?.autoloadSkills).toEqual(FRONTEND_SKILLS);
 		expect(designer?.model).toEqual(FRONTEND_AGENT_MODELS);
 		expect(designer?.description).toMatch(/design lead[\s\S]{0,160}(direction|system|concept)/i);
@@ -91,7 +92,7 @@ describe("bundled task agents", () => {
 
 		const frontendUi = getBundledAgent("frontend_ui");
 		expect(frontendUi?.name).toBe("frontend_ui");
-		expect(frontendUi?.tools).toContain("browser");
+		expect(frontendUi?.tools).toEqual(expect.arrayContaining(["eval", "browser_jev", "browser_use"]));
 		expect(frontendUi?.autoloadSkills).toEqual(FRONTEND_SKILLS);
 		expect(frontendUi?.model).toEqual(FRONTEND_AGENT_MODELS);
 		expect(frontendUi?.description).toMatch(/scoped[\s\S]{0,80}UI[\s\S]{0,80}(build|implement)/i);
@@ -127,7 +128,7 @@ describe("bundled task agents", () => {
 		expect(presenter?.model).toEqual(FRONTEND_AGENT_MODELS);
 		expect(presenter?.autoloadSkills).toEqual(["preview-templates"]);
 		expect(presenter?.tools ?? []).toEqual(
-			expect.arrayContaining(["read", "grep", "glob", "bash", "edit", "write", "browser", "irc"]),
+			expect.arrayContaining(["read", "grep", "glob", "bash", "edit", "write", "eval", "browser_use", "irc"]),
 		);
 		expect(presenter?.tools ?? []).not.toContain("task");
 		expect(presenter?.description).toMatch(/\.canvas\.json|canvas/i);

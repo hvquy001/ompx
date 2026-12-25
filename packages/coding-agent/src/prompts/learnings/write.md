@@ -1,4 +1,4 @@
-Rewrite one user-authored complain/reminder/guideline into a durable learning entry.
+Rewrite one user-authored complaint, reminder, or guideline into a durable learning entry.
 
 Requirements:
 - Decide independently whether the classifier decision is correct.
