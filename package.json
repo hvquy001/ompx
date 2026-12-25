@@ -112,7 +112,7 @@
 		"test:rs": "bun scripts/run-rs-task.ts test:rs",
 		"check": "bun run --parallel check:ts check:rs check:defaults",
 		"check:defaults": "bun --cwd=packages/coding-agent run check:defaults",
-		"check:ts": "bun run check:tools && bun run gen:prompts && bun run --workspaces --sequential --if-present check",
+		"check:ts": "bun run check:tools && bun run gen:prompts && bun --cwd=packages/coding-agent run check:docs && bun --cwd=packages/coding-agent run check:canvas && bun run --filter './packages/*' --sequential --if-present check:types",
 		"check:tools": "oxlint . && oxfmt --check 'packages/*/src/**/*.{ts,tsx}' 'packages/*/{test,bench,examples,scripts}/**/*.ts' 'packages/*/*.ts' 'scripts/**/*.ts'",
 		"check:rs": "bun scripts/run-rs-task.ts check:rs",
 		"lint": "bun run --parallel lint:ts lint:rs",
