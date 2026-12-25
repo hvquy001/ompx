@@ -4,7 +4,9 @@
  * Loads project-level Claude Code configuration from `.claude` directories:
  * MCP servers (`.claude/.mcp.json`, `.claude/mcp.json`), `.claude/CLAUDE.md`,
  * skills (`.claude/skills`, walking up to the repo root), and slash commands
- * (`.claude/commands`). Claude Code's user-level config (`~/.claude`) is not read.
+ * (`.claude/commands`). Hooks (`.claude/hooks`, `~/.claude/hooks`) run code, so they load only when
+ * opted in through `hooks.enableClaudeProject` / `hooks.enableClaudeUser`. Nothing else in Claude
+ * Code's user-level config (`~/.claude`) is read.
  * Priority: 80 (tool-specific, below builtin but above shared standards)
  */
 import * as path from "node:path";
@@ -12,12 +14,18 @@ import { hasFsCode, tryParseJson } from "@oh-my-pi/pi-utils";
 import { registerProvider } from "../capability";
 import { type ContextFile, contextFileCapability } from "../capability/context-file";
 import { readFile } from "../capability/fs";
+import { type Hook, hookCapability } from "../capability/hook";
 import { type MCPServer, mcpCapability } from "../capability/mcp";
 import { type Skill, skillCapability } from "../capability/skill";
 import { type SlashCommand, slashCommandCapability } from "../capability/slash-command";
 import type { LoadContext, LoadResult } from "../capability/types";
+import { resolveClaudePaths } from "../config/claude-paths";
 import { settings } from "../config/settings";
-import { cfgCommandsEnableClaudeProject } from "../extensibility/settings";
+import {
+	cfgCommandsEnableClaudeProject,
+	cfgHooksEnableClaudeProject,
+	cfgHooksEnableClaudeUser,
+} from "../extensibility/settings";
 import {
 	calculateDepth,
 	createSourceMeta,
@@ -26,6 +34,7 @@ import {
 	loadFilesFromDir,
 	scanSkillsFromDir,
 } from "./helpers";
+import { isTrustedOptIn } from "./trusted-opt-in";
 
 const PROVIDER_ID = "claude";
 const DISPLAY_NAME = "Claude Code";
@@ -184,6 +193,43 @@ async function loadSlashCommands(ctx: LoadContext): Promise<LoadResult<SlashComm
 }
 
 // =============================================================================
+// Hooks
+// =============================================================================
+
+async function loadHooks(ctx: LoadContext): Promise<LoadResult<Hook>> {
+	const roots: { dir: string; level: "user" | "project" }[] = [];
+	if (isTrustedOptIn(cfgHooksEnableClaudeUser)) {
+		roots.push({ dir: resolveClaudePaths(ctx.home).configDir, level: "user" });
+	}
+	if (isTrustedOptIn(cfgHooksEnableClaudeProject)) {
+		roots.push({ dir: path.join(ctx.cwd, CONFIG_DIR), level: "project" });
+	}
+
+	const hookTypes = ["pre", "post"] as const;
+	const results = await Promise.all(
+		roots.flatMap(({ dir, level }) =>
+			hookTypes.map(type =>
+				loadFilesFromDir<Hook>(ctx, path.join(dir, "hooks", type), PROVIDER_ID, level, {
+					transform: (name, _content, filePath, source) => ({
+						name,
+						path: filePath,
+						type,
+						tool: name.replace(/\.(sh|bash|zsh|fish)$/, ""),
+						level,
+						_source: source,
+					}),
+				}),
+			),
+		),
+	);
+
+	return {
+		items: results.flatMap(result => result.items),
+		warnings: results.flatMap(result => result.warnings ?? []),
+	};
+}
+
+// =============================================================================
 // Provider Registration
 // =============================================================================
 
@@ -217,4 +263,12 @@ registerProvider<SlashCommand>(slashCommandCapability.id, {
 	description: "Load slash commands from .claude/commands/*.md",
 	priority: PRIORITY,
 	load: loadSlashCommands,
+});
+
+registerProvider<Hook>(hookCapability.id, {
+	id: PROVIDER_ID,
+	displayName: DISPLAY_NAME,
+	description: "Load hooks from .claude/hooks/pre/ and .claude/hooks/post/ (opt-in)",
+	priority: PRIORITY,
+	load: loadHooks,
 });

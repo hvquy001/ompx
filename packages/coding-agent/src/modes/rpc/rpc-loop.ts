@@ -157,7 +157,8 @@ export class RpcLoopController {
 		// Turn the loop on, waiting for its prompt.
 		if (cfgLoopMode.get(this.#session.settings) === "reset") return { error: RESET_UNSUPPORTED };
 		this.#enabled = true;
-		this.#limit = createLoopLimitRuntime(parsed.limit);
+		// The parser always fills the default sleep interval, which RPC does not apply; only a count is a limit.
+		this.#limit = parsed.limit.iterations === undefined ? undefined : createLoopLimitRuntime(parsed.limit);
 		this.#condition = parsed.condition;
 		this.#sessionId = this.#session.sessionManager.getSessionId();
 		this.#waitForPrompt();

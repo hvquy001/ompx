@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed the opt-in `hooks.enableClaudeUser` / `hooks.enableClaudeProject` and `rules.enableCursorUser` / `rules.enableCursorProject` settings doing nothing; enabled Claude hooks and Cursor rules are discovered again, and a project still cannot enable them for itself.
+
 ## [19.8.14] - 2026-12-24
 
 ### Added

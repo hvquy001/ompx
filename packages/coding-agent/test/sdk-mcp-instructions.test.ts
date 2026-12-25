@@ -245,7 +245,9 @@ describe("createAgentSession MCP server instructions (deferred UI)", () => {
 	it("collapses a server above the namespace threshold into one bash command", async () => {
 		writeServers({ instr: server(BOUNDED_GUIDANCE_MODE) });
 		const command = mcpCommandName(mcpToolNameParts("instr", "row_aa").server);
-		await withSession({ hasUI: true }, async session => {
+		// The fixture is large enough for the default `auto` discovery mode to hide its tools; keep them mounted.
+		const settings = Settings.isolated({ "tools.discoveryMode": "off" });
+		await withSession({ hasUI: true, settings }, async session => {
 			const prompt = await eventually(
 				() => promptOf(session),
 				text => text.includes(SERVER_INSTRUCTIONS) && text.includes(`- \`${command}\``),

@@ -43,7 +43,12 @@ async function withCli(
 		events: AgentEvent[];
 		sessionEvents: AgentSessionEvent[];
 	}) => Promise<void>,
-	options: { idle?: number; websockets?: boolean | "default"; modelPreference?: boolean } = {},
+	options: {
+		firstEvent?: number;
+		idle?: number;
+		websockets?: boolean | "default";
+		modelPreference?: boolean;
+	} = {},
 ): Promise<void> {
 	using tempDir = TempDir.createSync("omp-responses-rpc-");
 	const home = tempDir.join("home");
@@ -84,8 +89,10 @@ async function withCli(
 			retry: { enabled: true, maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1000, modelFallback: false },
 			providers: {
 				openaiResponsesWebsockets: options.websockets === "default" ? undefined : (options.websockets ?? true),
-				streamFirstEventTimeoutSeconds: 1,
-				streamIdleTimeoutSeconds: options.idle ?? 1,
+				// Only the timeout cases shorten these: a cold CLI's first turn can exceed 1 s on a CI runner,
+				// and the spurious retry then consumes the fixture's scripted responses.
+				streamFirstEventTimeoutSeconds: options.firstEvent ?? 10,
+				streamIdleTimeoutSeconds: options.idle ?? 10,
 				cacheWarming: "off",
 			},
 			compaction: { enabled: false },
@@ -204,7 +211,9 @@ describe("real CLI Responses WebSocket recovery", () => {
 				async ({ client, prompt }) => {
 					await prompt("USE_CONFIGURED_TRANSPORT");
 					expect(assistantText(await client.getMessages())).toBe("HTTP");
-					expect(fixture.httpRequests).toHaveLength(1);
+					expect(fixture.httpRequests.map(request => JSON.stringify(request.input))).toEqual([
+						expect.stringContaining("USE_CONFIGURED_TRANSPORT"),
+					]);
 					expect(fixture.upgrades).toHaveLength(0);
 				},
 				options,
@@ -511,7 +520,7 @@ describe("real CLI Responses WebSocket recovery", () => {
 					},
 					// A first-event deadline shorter than ~1 s can expire during the WebSocket
 					// handshake on a loaded machine, before the request reaches the socket.
-					{ idle: phase === "idle" ? 0.2 : 1 },
+					{ firstEvent: 1, idle: phase === "idle" ? 0.2 : 1 },
 				);
 			},
 			testTimeout,

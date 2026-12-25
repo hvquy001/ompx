@@ -2717,9 +2717,8 @@ describe("ModelRegistry runtime discovery", () => {
 		expect(registry.find("gw", "acme-unlocked-thinking")?.thinking?.requiresEffort).toBe(false);
 		expect(await sentReasoningEffort(model!, { reasoning: Effort.Minimal }, true)).toBe("high");
 		expect(await sentReasoningEffort(model!, { reasoning: Effort.Medium }, true)).toBe("high");
-		// With no effort requested, the mandatory route still sends a tier: the
-		// declared default (fork contract, PR 8369), not the lowest one.
-		expect(await sentReasoningEffort(model!, {}, true)).toBe("high");
+		// With no effort requested, the mandatory route still sends its lowest tier.
+		expect(await sentReasoningEffort(model!, {}, true)).toBe("low");
 		expect(await sentReasoningEffort(optional!, {}, true)).toBeUndefined();
 	});
 

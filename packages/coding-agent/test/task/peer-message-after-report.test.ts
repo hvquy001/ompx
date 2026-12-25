@@ -571,7 +571,8 @@ it("keeps the committed skill listing on the first request after a warm IRC wake
 	for (let wake = 0; wake < 2; wake++) {
 		await AgentLifecycleManager.global().park(AGENT_ID);
 		const warmCall = child.mock.calls.length;
-		expect((await send(PARENT_ID, WAKE_BODY)).outcome).toBe("revived");
+		// Fork receipts report revival as a flag beside the delivery outcome.
+		expect(await send(PARENT_ID, WAKE_BODY)).toMatchObject({ outcome: "woken", revived: true });
 		await settle();
 		expect(child.mock.calls[warmCall]!.context.tools?.map(tool => tool.name)).toContain("late_tool");
 		expect(requestPrompt(warmCall)).not.toContain("- hidden-on-refresh:");

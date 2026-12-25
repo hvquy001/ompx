@@ -166,7 +166,8 @@ function paintDefault(node: UiNode, cx: PaintContext): Block {
 	const children = node.children();
 	const drawnPictures = resultPictures(node, cx);
 	const titleParts = [styledText(cx.theme, props.title)];
-	if (props.target !== undefined) {
+	// The generic presenter's target is the args summary, which the card already lists under the title.
+	if (props.target !== undefined && props.term?.look !== "default") {
 		const target = styledText(cx.theme, props.target);
 		if (target) titleParts.push(cx.theme.fg("muted", target));
 	}

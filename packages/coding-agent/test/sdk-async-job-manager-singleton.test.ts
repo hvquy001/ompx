@@ -81,7 +81,7 @@ describe("AsyncJobManager ownership across concurrent top-level sessions", () =>
 
 	it("keeps loop unavailable to parent-prefix secondary sessions even when explicitly requested", async () => {
 		const primary = await kit.start({
-			settings: Settings.isolated({ "bash.autoBackground.enabled": true }),
+			settings: Settings.isolated(),
 			toolNames: ["loop"],
 		});
 		try {
@@ -89,7 +89,7 @@ describe("AsyncJobManager ownership across concurrent top-level sessions", () =>
 			expect(primary.getToolByName("loop")).toBeDefined();
 
 			const secondary = await kit.start({
-				settings: Settings.isolated({ "bash.autoBackground.enabled": true }),
+				settings: Settings.isolated(),
 				parentTaskPrefix: "Tan-secondary",
 				toolNames: ["loop"],
 			});

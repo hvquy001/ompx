@@ -199,7 +199,8 @@ describe("IRC idle wake continuation", () => {
 
 		const receipt = await bus.send({ from: "Main", to: "0-Sub", body: "wake ping" });
 		expect(receipt).toEqual({ to: "0-Sub", outcome: "woken" });
-		await harness.session.waitForIdle();
+		// `agent_end` closes the run, which is decided after the session goes quiet.
+		await harness.session.waitForRunEnd();
 
 		expect(events).toEqual(["agent_start", "agent_end"]);
 		expect(harness.mock.calls).toHaveLength(2);

@@ -9824,7 +9824,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#cacheWarmer.onRefreshEnd = undefined;
 			this.#cacheWarmer.cancel();
 		}
-		await this.#kanbanUnregister;
 		this.#recordSessionExit(options.reason ?? "dispose");
 		this.#cancelExitRecorder?.();
 		this.#cancelExitRecorder = undefined;
@@ -9839,11 +9838,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} catch (error) {
 			logger.warn("Failed to close the todo backend", { error: String(error) });
 		}
-		try {
-			await disableAnnotateHttp(this);
-		} catch (error) {
+		// Intake stops at the call; the server's own shutdown is joined with the parallel teardown below, so no
+		// extra await delays arming the post-prompt drain deadline.
+		const annotateIntakeClosed = disableAnnotateHttp(this).catch(error => {
 			logger.warn("Failed to disable annotation intake during session dispose", { error: String(error) });
-		}
+		});
 		try {
 			await emitSessionShutdownEvent(this.#extensionRunner);
 		} catch (error) {
@@ -9894,6 +9893,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			hindsightState?.flushRetainQueue() ?? Promise.resolve(),
 			this.#disposeMnemopi(mnemopiState, options.mnemopiConsolidateTimeoutMs),
 			sharpshooterFlushed,
+			this.#kanbanUnregister,
+			annotateIntakeClosed,
 		]);
 		for (const result of results) {
 			if (result.status === "rejected") {
