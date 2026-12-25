@@ -5,46 +5,17 @@
  */
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import { toError } from "@oh-my-pi/pi-utils";
-import {
-	assertLiveProviderAllowed,
-	LiveSessionController,
-	type LiveSessionControllerOptions,
-} from "../../live/controller";
-import type { LiveAgentEndpoint, LiveAgentIdentity, LiveMediaEndpoint } from "../../live/endpoints";
-import { LocalAgentEndpoint, LocalMediaEndpoint, localAgentIdentity } from "../../live/local-endpoints";
+import { LiveSessionController, type LiveSessionControllerOptions } from "../../live/controller";
 import { resolveLiveVoice } from "../../live/settings";
 import type { AgentSession } from "../../session/agent-session";
+import { RPC_LEVELS_INTERVAL_MS, RpcLevelsThrottle } from "./rpc-levels-throttle";
 import type { RpcLiveFrame } from "./rpc-types";
-
-/** Minimum spacing between `live_levels` frames. */
-export const RPC_LIVE_LEVELS_INTERVAL_MS = 100;
 
 /** The controller surface the RPC bridge drives. */
 export type RpcLiveSession = Pick<LiveSessionController, "start" | "stop" | "toggleMute" | "muted" | "sdpAnswer">;
 
 /** Builds the controller for one live session; tests substitute a fake. */
 export type RpcLiveSessionFactory = (options: LiveSessionControllerOptions) => RpcLiveSession;
-
-/** Media plane that also reports microphone input levels (feeds `live_levels`). */
-export type RpcLiveMedia = LiveMediaEndpoint & { onInputLevel(handler: (level: number) => void): void };
-
-/** Endpoints and identity one live session runs on. */
-export interface RpcLiveEndpoints {
-	media: RpcLiveMedia;
-	agent: LiveAgentEndpoint;
-	identity: LiveAgentIdentity;
-}
-
-/** Builds the endpoints for one live session; tests substitute fakes. */
-export type RpcLiveEndpointsFactory = (session: AgentSession) => RpcLiveEndpoints;
-
-function createLocalEndpoints(session: AgentSession): RpcLiveEndpoints {
-	return {
-		media: new LocalMediaEndpoint(),
-		agent: new LocalAgentEndpoint(session, extractVisibleAssistantText),
-		identity: localAgentIdentity(session),
-	};
-}
 
 /** `live_start` / `live_connect` parameters. */
 export interface RpcLiveStartOptions {
@@ -54,9 +25,9 @@ export interface RpcLiveStartOptions {
 	sdpOffer?: string;
 }
 
-/** A started live session: the voice in use, plus the SDP answer for an `sdpOffer` session. */
+/** A started live session: the voice requested (absent: the account's), plus the SDP answer for an `sdpOffer` session. */
 export interface RpcLiveStartResult {
-	voice: string;
+	voice?: string;
 	sdpAnswer?: string;
 }
 
@@ -74,28 +45,24 @@ export class RpcLiveBridge {
 	readonly #session: AgentSession;
 	readonly #output: (frame: RpcLiveFrame) => void;
 	readonly #createSession: RpcLiveSessionFactory;
-	readonly #levelsIntervalMs: number;
-	readonly #createEndpoints: RpcLiveEndpointsFactory;
+	readonly #levels: RpcLevelsThrottle<{ input: number; output: number }>;
 
 	/** Set from construction until the controller has fully stopped (connecting, active, closing). */
 	#controller: RpcLiveSession | undefined;
 	#closing: Promise<void> | undefined;
-	#pendingLevels: { input: number; output: number } | undefined;
-	#levelsTimer: NodeJS.Timeout | undefined;
-	#lastLevelsAt = Number.NEGATIVE_INFINITY;
 
 	constructor(
 		session: AgentSession,
 		output: (frame: RpcLiveFrame) => void,
 		createSession: RpcLiveSessionFactory = options => new LiveSessionController(options),
-		levelsIntervalMs = RPC_LIVE_LEVELS_INTERVAL_MS,
-		createEndpoints: RpcLiveEndpointsFactory = createLocalEndpoints,
+		levelsIntervalMs = RPC_LEVELS_INTERVAL_MS,
 	) {
-		this.#createEndpoints = createEndpoints;
 		this.#session = session;
 		this.#output = output;
 		this.#createSession = createSession;
-		this.#levelsIntervalMs = levelsIntervalMs;
+		this.#levels = new RpcLevelsThrottle(levelsIntervalMs, ({ input, output }) =>
+			this.#output({ type: "live_levels", input, output }),
+		);
 	}
 
 	/** Whether a session is connecting, active, or closing. */
@@ -108,42 +75,17 @@ export class RpcLiveBridge {
 		if (this.#controller) throw new Error("A live session is already active");
 		const voice = resolveLiveVoice(this.#session.settings, options.voice);
 		let terminated = false;
-		const { media, agent, identity } = this.#createEndpoints(this.#session);
-		// The controller owns the single output-level handler, so tap both levels here and forward output to it.
-		let inputLevel = 0;
-		let outputLevel = 0;
-		let controllerOutputHandler: ((level: number) => void) | undefined;
-		media.onInputLevel(level => {
-			inputLevel = level;
-			if (!terminated) this.#queueLevels(inputLevel, outputLevel);
-		});
-		media.onOutputLevel(level => {
-			outputLevel = level;
-			if (!terminated) this.#queueLevels(inputLevel, outputLevel);
-			controllerOutputHandler?.(level);
-		});
-		const tappedMedia: LiveMediaEndpoint = {
-			createOffer: () => media.createOffer(),
-			acceptAnswer: sdp => media.acceptAnswer(sdp),
-			waitForOpen: timeoutMs => media.waitForOpen(timeoutMs),
-			setMuted: muted => media.setMuted(muted),
-			onOutputLevel: handler => {
-				controllerOutputHandler = handler;
-			},
-			onFailure: handler => media.onFailure(handler),
-			close: () => media.close(),
-		};
 		const controller = this.#createSession({
-			media: tappedMedia,
-			agent,
-			identity,
-			authStorage: this.#session.modelRegistry.authStorage,
-			assertProviderAllowed: () => assertLiveProviderAllowed(this.#session),
+			session: this.#session,
+			extractAssistantText: extractVisibleAssistantText,
 			voice,
 			instructions: options.instructions,
 			sdpOffer: options.sdpOffer,
 			callbacks: {
 				onPhase: phase => this.#output({ type: "live_phase", phase }),
+				onLevels: (input, output) => {
+					if (!terminated) this.#levels.queue({ input, output });
+				},
 				onTranscript: transcript => {
 					if (!transcript) return;
 					this.#output({
@@ -157,7 +99,7 @@ export class RpcLiveBridge {
 				onTerminal: error => {
 					if (terminated) return;
 					terminated = true;
-					this.#flushLevels();
+					this.#levels.flush();
 					this.#output(error ? { type: "live_end", error: error.message } : { type: "live_end" });
 					this.#retire(controller);
 				},
@@ -202,36 +144,8 @@ export class RpcLiveBridge {
 			this.#controller = undefined;
 			this.#closing = undefined;
 			// Levels never follow `live_end`.
-			clearTimeout(this.#levelsTimer);
-			this.#levelsTimer = undefined;
-			this.#pendingLevels = undefined;
+			this.#levels.cancel();
 		});
 		return this.#closing;
-	}
-
-	#queueLevels(input: number, output: number): void {
-		this.#pendingLevels = { input, output };
-		if (this.#levelsTimer) return;
-		const wait = this.#lastLevelsAt + this.#levelsIntervalMs - Date.now();
-		if (wait <= 0) {
-			this.#flushLevels();
-			return;
-		}
-		this.#levelsTimer = setTimeout(() => {
-			this.#levelsTimer = undefined;
-			this.#flushLevels();
-		}, wait);
-	}
-
-	#flushLevels(): void {
-		if (this.#levelsTimer) {
-			clearTimeout(this.#levelsTimer);
-			this.#levelsTimer = undefined;
-		}
-		const levels = this.#pendingLevels;
-		if (!levels) return;
-		this.#pendingLevels = undefined;
-		this.#lastLevelsAt = Date.now();
-		this.#output({ type: "live_levels", input: levels.input, output: levels.output });
 	}
 }

@@ -69,11 +69,13 @@ import { stopPendingStartupComposer } from "./modes/startup-frame";
 import { startParentWatchdog } from "./subprocess/parent-watchdog";
 import type * as SessionLeaseClient from "./session/lease-client";
 import type * as WorkerClient from "./subprocess/worker-client";
+import { captureHibernationWake } from "./utils/hibernation-wake";
 import { captureProgramResumeToken, getProgramResumeToken } from "./utils/program-resume-token";
 
-// Capture OSC7577_TOKEN into memory and remove it from process.env before any
-// subprocess, worker, or tool can inherit it.
+// Capture OSC7577_TOKEN and Tern's hibernation wake into memory and remove them
+// from process.env before any subprocess, worker, or tool can inherit them.
 captureProgramResumeToken();
+captureHibernationWake();
 
 const MACOS_SANDBOX_INHERITED_ENV = "PI_OMPX_MACOS_SANDBOX_INHERITED";
 const LINUX_SANDBOX_INHERITED_ENV = "PI_OMPX_LINUX_SANDBOX_INHERITED";

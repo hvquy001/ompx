@@ -67,6 +67,8 @@ describe("TUI /resume and /move into another directory with Mnemopi memory", () 
 		await Bun.write(
 			path.join(agentDir, "config.yml"),
 			Bun.YAML.stringify({
+				// Current setup version: the OMPx setup migration would otherwise replace `memory.backend: off`.
+				setupVersion: 9,
 				...source,
 				mnemopi: { scoping: "global", autoRetain: false, noEmbeddings: true, llmMode: "none", ...source.mnemopi },
 			}),

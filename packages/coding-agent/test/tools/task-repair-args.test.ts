@@ -5,7 +5,7 @@ import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import { repairDoubleEncodedJsonString, repairTaskParams } from "@oh-my-pi/pi-coding-agent/task/repair-args";
 import { parseFindingDetails } from "@oh-my-pi/pi-coding-agent/task/task-details";
-import { toolSession } from "../helpers/tcodingagen12";
+import { headlessToolSession as toolSession } from "../helpers/ucodingagen7";
 
 const ENC = "one\\ntwo\\nthree";
 const DEC = "one\ntwo\nthree";
@@ -53,7 +53,7 @@ describe("task review findings and agents", () => {
 		const agents = loadBundledAgents();
 		const scout = agents.find(agent => agent.name === "scout")!;
 		expect(isReadOnlyAgent(scout)).toBe(true);
-		for (const name of ["task", "sonic", "reviewer"]) {
+		for (const name of ["task", "quick_task", "reviewer"]) {
 			expect(isReadOnlyAgent(agents.find(agent => agent.name === name)!)).toBe(false);
 		}
 		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait", "yield"] })).toBe(true);

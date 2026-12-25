@@ -13,7 +13,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"ask",
 	"debug",
 	"eval",
-	"ssh",
 	"github",
 	"gitlab",
 	"glob",
@@ -112,7 +111,6 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	duo_change_phase: { summary: "Move the duo session into another work phase", defaultState: "on" },
 	kanban: { summary: "Manage the session kanban board", defaultState: "on" },
 	secrets: { summary: "List managed secrets (masked)", defaultState: "on" },
-	ssh: { summary: "Run commands on configured SSH hosts", defaultState: "on" },
 	irc: {
 		summary: "Send and receive messages between agents",
 		defaultState: "detected",

@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { ensureAgyInstalled, updateAgyBinary } from "../src/providers/antigravity-cli/binary";
 import type { FetchImpl } from "../src/types";
+
+const executable = process.platform === "win32" ? "agy.exe" : "agy";
 
 /** Serves a release manifest and archive in memory without running an installer or contacting Google. */
 async function release(
@@ -121,4 +124,29 @@ it("a download that stops sending fails as a stalled download and installs nothi
 	vi.advanceTimersByTime(60_000);
 	await expect(install).rejects.toThrow(/Antigravity CLI download stalled: no data for 60s after .+ of /);
 	expect(await Bun.file(path.join(directory, "install.json")).exists()).toBe(false);
+});
+
+it("keeps only the new and the previous release after an update", async () => {
+	using temp = TempDir.createSync("@omp-agy-prune-");
+	const directory = temp.join("bin");
+	for (const version of ["1.0.0", "1.1.0"]) {
+		fs.mkdirSync(path.join(directory, version), { recursive: true });
+		fs.writeFileSync(path.join(directory, version, executable), "old");
+	}
+	fs.writeFileSync(path.join(directory, "install.json"), JSON.stringify({ version: "1.1.0", checkedAt: 0 }));
+	const payload = new TextEncoder().encode("new release");
+	const fetchImpl = (async (input: string | URL | Request) =>
+		String(input).endsWith(".json")
+			? Response.json({
+					version: "1.2.0",
+					url: "https://storage.googleapis.com/antigravity-public/agy",
+					sha512: new Bun.CryptoHasher("sha512").update(payload).digest("hex"),
+				})
+			: new Response(payload)) as FetchImpl;
+
+	const binary = await updateAgyBinary(directory, fetchImpl);
+
+	expect(binary).toBe(path.join(directory, "1.2.0", executable));
+	expect(fs.existsSync(path.join(directory, "1.1.0", executable))).toBe(true);
+	expect(fs.existsSync(path.join(directory, "1.0.0"))).toBe(false);
 });

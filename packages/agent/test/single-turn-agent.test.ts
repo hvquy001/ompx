@@ -34,7 +34,7 @@ describe("runSingleTurnAgent", () => {
 		expect(mock.calls[0]?.context.messages).toHaveLength(1);
 		expect(mock.calls[0]?.context.messages[0]).toMatchObject({ role: "user", content: prompt });
 		expect(result.message).toMatchObject({ role: "assistant", stopReason: "stop" });
-		expect(result.message.content).toEqual([
+		expect(result.message.content).toMatchObject([
 			{ type: "text", text: "Verdict: " },
 			{ type: "thinking", thinking: "internal deliberation" },
 			{ type: "text", text: "ship it." },

@@ -174,7 +174,7 @@ export const cfgExtensionHandlersModeControl = register({
 		group: "Extensions",
 		label: "Extension Mode Control",
 		description:
-			"Let extensions enter and exit plan, vibe, goal, and loop modes via ctx.sessionModes.set(); reading mode state stays available",
+			"Let extensions enter and exit plan, vibe, precise, goal, and loop modes via ctx.sessionModes.set(); reading mode state stays available",
 	},
 });
 
@@ -256,4 +256,11 @@ export const cfgRulesEnableCursorProject = register({
 		description:
 			"Inject rules from .cursor/rules/ into prompts. Disabled by default to avoid implicit project prompt injection.",
 	},
+});
+
+/** Allow `omp plugin doctor` to import and initialize enabled plugins' extension modules. */
+export const cfgPluginsDoctorLoadExtensions = register({
+	id: "plugins.doctor.loadExtensions",
+	type: "boolean",
+	default: false,
 });

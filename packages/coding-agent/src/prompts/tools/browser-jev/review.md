@@ -11,4 +11,4 @@ Cover, in this order:
 Severity: `blocker` = a user cannot finish the task; `major` = finishes but is misled or blocked from understanding; `minor` = friction, polish, or a nit worth fixing.
 If the evidence is genuinely clean for an area, say so in the summary instead of inventing findings.
 
-Answer with `{"summary": "<2-3 sentences: what the flow did and the overall verdict>", "findings": [{"severity": "...", "area": "...", "finding": "<what is wrong, one sentence>", "evidence": "<the exact label, step, or excerpt that shows it>"}]}` and nothing else.
+Answer with `{"summary": "<2-3 sentences: what the flow did and the overall verdict>", "findings": [{"severity": "…", "area": "…", "finding": "<what is wrong, one sentence>", "evidence": "<the exact label, step, or excerpt that shows it>"}]}` and nothing else.

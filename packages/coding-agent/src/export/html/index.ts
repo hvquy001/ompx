@@ -5,7 +5,7 @@ import type { SessionTrace } from "@oh-my-pi/omp-stats/types";
 import type { AgentState } from "@oh-my-pi/pi-agent-core";
 import { APP_NAME, getBlobsDir, isCompiledBinary, isEnoent, VERSION } from "@oh-my-pi/pi-utils";
 import { BlobStore, isBlobRef, parseBlobRef, resolveImageDataSync } from "../../session/blob-store";
-import type { SessionEntry, SessionHeader } from "../../session/session-entries";
+import { COMMITTED_HEAD_CUSTOM_TYPE, type SessionEntry, type SessionHeader } from "../../session/session-entries";
 import { SessionManager } from "../../session/session-manager";
 import type { SessionStorage } from "../../session/session-storage";
 import { collectSubSessions, type SubSession } from "../../session/sub-sessions";
@@ -242,10 +242,26 @@ function resolveArchivedPayloadsForExport(value: unknown, blobs: BlobStore): unk
 	return out;
 }
 
+/**
+ * `entries` without replay-only state: a `committed-head` entry holds a full system prompt (workspace
+ * rules, context files, injected memory) for resuming its transcript, not for a viewer. The entry
+ * itself stays, data cleared, so the tree keeps its parent links.
+ */
+function entriesForExport(entries: SessionEntry[]): SessionEntry[] {
+	let exported: SessionEntry[] | undefined;
+	for (let index = 0; index < entries.length; index++) {
+		const entry = entries[index]!;
+		if (entry.type !== "custom" || entry.customType !== COMMITTED_HEAD_CUSTOM_TYPE) continue;
+		exported ??= entries.slice();
+		exported[index] = { ...entry, data: undefined };
+	}
+	return exported ?? entries;
+}
+
 /** Snapshot the session (plus optional agent state) into the JSON shape the viewer renders. */
 export function buildSessionData(sm: SessionManager, state?: AgentState): SessionData {
 	const blobs = new BlobStore(getBlobsDir());
-	const entries = resolveArchivedPayloadsForExport(sm.getEntries(), blobs) as SessionEntry[];
+	const entries = resolveArchivedPayloadsForExport(entriesForExport(sm.getEntries()), blobs) as SessionEntry[];
 	return {
 		header: sessionHeaderForExport(sm.getHeader()),
 		entries,
@@ -268,7 +284,7 @@ async function collectExportSubSessions(
 	const blobs = new BlobStore(getBlobsDir());
 	for (const sub of Object.values(subSessions)) {
 		sub.header = sessionHeaderForExport(sub.header);
-		sub.entries = resolveArchivedPayloadsForExport(sub.entries, blobs) as SessionEntry[];
+		sub.entries = resolveArchivedPayloadsForExport(entriesForExport(sub.entries), blobs) as SessionEntry[];
 	}
 	return subSessions;
 }

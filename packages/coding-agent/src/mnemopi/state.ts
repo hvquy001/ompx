@@ -287,6 +287,8 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 	/** Load of the retained-turn cursor from the retain bank; cleared when the conversation changes. */
 	#retentionCursor: Promise<void> | undefined;
 	#recallGeneration = 0;
+	/** Set when `beforeAgentStartPrompt` runs for a turn so pre-persisted prompts do not re-trigger `agent_start` recall on that same turn. */
+	#skipNextAgentStartRecall = false;
 	readonly #automaticRecallJudge?: Pick<ChainJudge, "withCandidate">;
 	readonly #automaticRecallTimeoutMs: number;
 
@@ -357,6 +359,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 
 	resetConversationTracking(): void {
 		this.#recallGeneration++;
+		this.#skipNextAgentStartRecall = false;
 		this.lastRetainedTurn = 0;
 		this.#retentionCursor = undefined;
 		this.hasRecalledForFirstTurn = false;
@@ -803,6 +806,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		const latestPrompt = promptText.trim();
 		if (!latestPrompt) return undefined;
 		const generation = ++this.#recallGeneration;
+		this.#skipNextAgentStartRecall = true;
 		// The transcript's recall is history: a resumed session sends it unchanged, so the
 		// prompt cache still matches, and reports what changed since as a new message.
 		const scope = getMnemopiRecallScope(this.config);
@@ -979,6 +983,10 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		this.unsubscribe?.();
 		this.unsubscribe = this.session.subscribe((event: AgentSessionEvent) => {
 			if (event.type === "agent_start") {
+				if (this.#skipNextAgentStartRecall) {
+					this.#skipNextAgentStartRecall = false;
+					return;
+				}
 				void this.maybeRecallOnAgentStart().catch(error => {
 					this.#logLifecycleFailure(
 						"agent_start recall",
@@ -1039,7 +1047,7 @@ export class MnemopiSessionState implements MnemopiSessionStateApi {
 		if (!this.#commitRecall(generation, context ?? "", record)) return;
 		if (!context) return;
 		try {
-			await this.session.refreshBaseSystemPrompt();
+			await this.session.proposeHeadRefresh();
 		} catch (error) {
 			if (this.config.debug) logger.debug("Mnemopi: prompt refresh after recall failed", { error: String(error) });
 		}

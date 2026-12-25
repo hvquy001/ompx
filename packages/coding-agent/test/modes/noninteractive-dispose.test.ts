@@ -21,7 +21,7 @@ function session(message: AssistantMessage, overrides: Partial<AgentSession>) {
 		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForIdle: async () => {},
-		setTextOutputCommitted: () => {},
+		setTextOutput: () => {},
 		waitForAdvisorCatchup: async () => true,
 		prompt: async () => {},
 		...overrides,

@@ -81,6 +81,8 @@ describe("secure cross-tool discovery defaults", () => {
 
 	test("does not let project Claude settings self-enable executable hooks", async () => {
 		await writeClaudeHooks();
+		// Project settings come from `.omp/`; the foreign file is no longer a settings layer at all.
+		await writeFile(path.join(project, ".omp", "config.yml"), "hooks:\n  enableClaudeProject: true\n");
 		await writeFile(
 			path.join(project, ".claude", "settings.json"),
 			JSON.stringify({ hooks: { enableClaudeProject: true } }),
@@ -126,6 +128,7 @@ describe("secure cross-tool discovery defaults", () => {
 
 	test("does not let project Cursor settings self-enable rule prompt injection", async () => {
 		await writeCursorRules();
+		await writeFile(path.join(project, ".omp", "config.yml"), "rules:\n  enableCursorProject: true\n");
 		await writeFile(
 			path.join(project, ".cursor", "settings.json"),
 			JSON.stringify({ rules: { enableCursorProject: true } }),

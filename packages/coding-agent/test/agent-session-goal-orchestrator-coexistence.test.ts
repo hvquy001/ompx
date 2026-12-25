@@ -127,6 +127,7 @@ describe("AgentSession goal/orchestrator coexistence", () => {
 			settings,
 			modelRegistry,
 			toolRegistry,
+			builtInToolNames: new Set(toolNames),
 			rebuildSystemPrompt: async () => ({ systemPrompt: ["Test"] }),
 		});
 		const mode = new InteractiveMode(session, "test");
@@ -217,11 +218,9 @@ describe("AgentSession goal/orchestrator coexistence", () => {
 		expectActiveTools(session, ["read", "extra_tool"]);
 	});
 
-	it("restores a tool the goal turned off while keeping one activated during the goal", async () => {
+	it("strips only the goal tool while preserving mid-goal roster changes", async () => {
 		const { session, mode } = await createHarness(["read", "bash"]);
 		const promptSpy = vi.spyOn(session, "prompt").mockResolvedValue(true);
-		// The guided interview records the pre-goal toolset; the goal then drops
-		// "bash" and discovers "extra_tool".
 		await mode.handleGuidedGoalCommand("Trim the flaky suite");
 		promptSpy.mockRestore();
 		await enterGoal(mode, "Trim the flaky suite");
@@ -230,7 +229,7 @@ describe("AgentSession goal/orchestrator coexistence", () => {
 		await pauseGoal(mode);
 
 		expect(session.getGoalModeState()?.enabled).toBe(false);
-		expect(new Set(session.getActiveToolNames())).toEqual(new Set(["read", "bash", "extra_tool"]));
+		expect(new Set(session.getActiveToolNames())).toEqual(new Set(["read", "extra_tool"]));
 	});
 
 	it("auto-enters orchestrator from the public prompt seam while an active goal stays intact", async () => {

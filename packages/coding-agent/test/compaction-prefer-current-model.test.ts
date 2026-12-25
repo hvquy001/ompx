@@ -15,6 +15,7 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { cfgRetryBaseDelayMs, cfgRetryEnabled, cfgRetryMaxRetries } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { completeSimpleSideStream } from "./helpers/complete-simple-side-stream";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { getTestModel } from "./helpers/model-fixtures";
 import { assistantMsg, userMsg } from "./utilities";
@@ -37,7 +38,12 @@ function withCompactionModel(base: Model, compactionModel: Model): Model {
 }
 
 function makeSettings(overrides: Record<string, unknown>, roles: Record<string, Model> = {}): Settings {
-	const settings = Settings.isolated({ "compaction.keepRecentTokens": 1, ...overrides });
+	const settings = Settings.isolated({
+		// ompx: `duo.mode: auto` would move a Fable session onto the Opus executor before compaction.
+		"duo.mode": "off",
+		"compaction.keepRecentTokens": 1,
+		...overrides,
+	});
 	for (const role in roles) settings.setModelRole(role, key(roles[role]));
 	return settings;
 }
@@ -61,6 +67,8 @@ async function createSession(
 		settings,
 		modelRegistry,
 		transformProviderContext,
+		// Compaction requests go through the session's side transport; recovery tests stub `completeSimple`.
+		sideStreamFn: completeSimpleSideStream,
 	});
 	session = created;
 	created.subscribe(() => {});

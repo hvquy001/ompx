@@ -1,11 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
-import type { AuthStorage, Message, UserMessage } from "@oh-my-pi/pi-ai";
-import { LiveSessionController } from "@oh-my-pi/pi-coding-agent/live/controller";
-import type { LiveMediaEndpoint } from "@oh-my-pi/pi-coding-agent/live/endpoints";
-import { LocalAgentEndpoint, localAgentIdentity } from "@oh-my-pi/pi-coding-agent/live/local-endpoints";
+import type { Message, UserMessage } from "@oh-my-pi/pi-ai";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { LiveSessionController, type LiveSessionControllerOptions } from "@oh-my-pi/pi-coding-agent/live/controller";
 import type { LiveServerEvent } from "@oh-my-pi/pi-coding-agent/live/protocol";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import * as liveTransport from "@oh-my-pi/pi-coding-agent/live/transport";
+import type { LiveTransportOptions } from "@oh-my-pi/pi-coding-agent/live/transport";
 import {
 	convertMessagesForContextView,
 	convertToLlm,
@@ -17,6 +17,10 @@ import {
 import { prompt } from "@oh-my-pi/pi-utils";
 import liveEndedTemplate from "../../src/live/prompts/live-ended.md" with { type: "text" };
 import voiceRequestTemplate from "../../src/live/prompts/voice-request.md" with { type: "text" };
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
 
 const ENDED = prompt.render(liveEndedTemplate);
 const VOICE_PREFIX = prompt.render(voiceRequestTemplate, { request: "\u0001" }).split("\u0001")[0];
@@ -94,7 +98,12 @@ function fakeSession() {
 		return messages;
 	};
 	const session = {
+		modelRegistry: { authStorage: { credentials: { hasOAuth: () => true } } },
+		model: { provider: "openai-codex" },
+		settings: Settings.isolated({}),
 		sessionId: "s1",
+		messages: [],
+		sessionManager: { appendCustomEntry: () => "" },
 		subscribe: () => () => {},
 		sendCustomMessage: (message: { customType: string; content: string; attribution: "user" | "agent" }) => {
 			const target = current;
@@ -112,7 +121,7 @@ function fakeSession() {
 			inFlight.push(delivered);
 			return delivered;
 		},
-	} as unknown as AgentSession;
+	} as unknown as LiveSessionControllerOptions["session"];
 	return {
 		session,
 		transcript,
@@ -129,36 +138,28 @@ function fakeSession() {
 	};
 }
 
-/** A media plane with nothing behind it: the call under test is driven by realtime events alone. */
-const silentMedia: LiveMediaEndpoint = {
-	createOffer: async () => "v=0 offer",
-	acceptAnswer: async () => {},
-	waitForOpen: async () => {},
-	setMuted: async () => {},
-	onOutputLevel: () => {},
-	onFailure: () => {},
-	close: async () => {},
-};
-
 /** Starts a live call on `session` whose realtime events the test feeds through `say`. */
-async function startCall(session: AgentSession) {
+async function startCall(session: LiveSessionControllerOptions["session"]) {
 	let onEvent: ((event: LiveServerEvent) => void) | undefined;
+	// bun's spyOn types a class export's implementation as `never`; a plain constructible function suffices.
+	const transportSpy = vi.spyOn(liveTransport, "LiveTransport") as unknown as {
+		mockImplementation(implementation: (options: LiveTransportOptions) => object): void;
+	};
+	transportSpy.mockImplementation(function (options: LiveTransportOptions) {
+		onEvent = options.callbacks.onEvent;
+		return {
+			connect: async () => {},
+			setMuted: async () => {},
+			send: async () => {},
+			close: async () => {},
+			sdpAnswer: "v=0 answer",
+		};
+	});
 	const controller = new LiveSessionController({
-		media: silentMedia,
-		agent: new LocalAgentEndpoint(session, () => ""),
-		identity: localAgentIdentity(session),
-		authStorage: {} as AuthStorage,
+		session,
+		extractAssistantText: () => "",
 		sdpOffer: "v=0 offer",
-		callbacks: { onPhase: () => {}, onTranscript: () => {}, onTerminal: () => {} },
-		createTransport: options => {
-			onEvent = options.callbacks.onEvent;
-			return {
-				connect: async () => {},
-				send: async () => {},
-				close: async () => {},
-				sdpAnswer: "v=0 answer",
-			};
-		},
+		callbacks: { onPhase: () => {}, onLevels: () => {}, onTranscript: () => {}, onTerminal: () => {} },
 	});
 	await controller.start();
 	return {

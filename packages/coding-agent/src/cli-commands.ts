@@ -196,16 +196,7 @@ export const commands: CommandEntry[] = [
 		load: () => import("./commands/join").then(m => m.default),
 		help: commandHelp.joinHelp,
 	},
-	{
-		name: "live",
-		load: () => import("./commands/live").then(m => m.default),
-		help: commandHelp.liveHelp,
-	},
-	{
-		name: "live-agent",
-		load: () => import("./commands/live-agent").then(m => m.default),
-		help: commandHelp.liveAgentHelp,
-	},
+
 	{
 		name: "linear",
 		load: () => import("./commands/linear").then(m => m.default),

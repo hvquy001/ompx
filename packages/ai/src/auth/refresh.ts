@@ -111,28 +111,20 @@ type RefreshTarget<T extends OAuthCredential> =
 	| { settled: StoredOAuthRefreshResult<T> }
 	| { row: StoredAuthCredential; current: T };
 
-type OrganizationScope = Pick<
-	OAuthCredentials,
-	"orgId" | "region" | "inferenceRegion" | "activeOrganizationId" | "orgName"
->;
+type OrganizationScope = Pick<OAuthCredentials, "orgId" | "region" | "orgName">;
 
 /**
  * Organization-scoped identity after a refresh: refreshed values win; stored
- * org/residency/inference scope carries over only while the organization is
- * unchanged. The WorkOS selection always falls back to the stored one.
+ * org/residency scope carries over only while the organization is unchanged.
  */
 export function mergeRefreshedOrganizationScope(
 	current: OrganizationScope,
 	refreshed: OrganizationScope,
 ): OrganizationScope {
-	const sameOrg =
-		(refreshed.orgId === undefined || refreshed.orgId === current.orgId) &&
-		(refreshed.activeOrganizationId === undefined || refreshed.activeOrganizationId === current.activeOrganizationId);
+	const sameOrg = refreshed.orgId === undefined || refreshed.orgId === current.orgId;
 	return {
 		orgId: refreshed.orgId ?? (sameOrg ? current.orgId : undefined),
 		region: refreshed.region ?? (sameOrg ? current.region : undefined),
-		inferenceRegion: refreshed.inferenceRegion ?? (sameOrg ? current.inferenceRegion : undefined),
-		activeOrganizationId: refreshed.activeOrganizationId ?? current.activeOrganizationId,
 		orgName: refreshed.orgName ?? (sameOrg ? current.orgName : undefined),
 	};
 }
@@ -1142,6 +1134,7 @@ export class OAuthRefresher {
 	): Promise<OAuthCredentials> {
 		if (credentialId !== undefined && hasRefreshLeases(this.#deps.store, credentialId)) {
 			const forceRefresh = credential.expires === 0;
+			let capturedDisabledCause: string | undefined;
 			const result = await this.refreshStored(provider, {
 				credentialId,
 				// A forced refresh still names the tokens it wants replaced: when the
@@ -1162,7 +1155,11 @@ export class OAuthRefresher {
 							// A usage probe is advisory: leave a dead grant for an interactive request to disable.
 							isDefinitiveFailure:
 								reason === "usage-probe" ? undefined : error => AIError.isDefinitiveOAuthFailure(error),
-							disabledCause: error => `oauth refresh failed: ${String(error)}`,
+							disabledCause: error => {
+								const cause = `oauth refresh failed: ${String(error)}`;
+								capturedDisabledCause = cause;
+								return cause;
+							},
 						}),
 			});
 			if (result.credential) {
@@ -1191,10 +1188,15 @@ export class OAuthRefresher {
 					},
 				);
 			}
-			throw new AIError.OAuthError(`OAuth credential no longer exists for provider: ${provider}`, {
-				kind: "token-refresh",
-				provider,
-			});
+			throw new AIError.OAuthError(
+				capturedDisabledCause
+					? `OAuth credential disabled for provider: ${provider} (${capturedDisabledCause})`
+					: `OAuth credential no longer exists for provider: ${provider}`,
+				{
+					kind: "token-refresh",
+					provider,
+				},
+			);
 		}
 		const refreshed = await this.#requestOAuthCredentialRefresh(
 			provider,

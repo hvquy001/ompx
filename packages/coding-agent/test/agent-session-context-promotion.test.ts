@@ -262,8 +262,10 @@ describe("AgentSession context promotion", () => {
 
 		expect(session.model?.provider).toBe(largeModel.provider);
 		expect(session.model?.id).toBe(largeModel.id);
-		expect(closeSpy).toHaveBeenCalledTimes(1);
+		// The switch retires the session at once; it closes when the next request commits, or at dispose.
 		expect(session.providerSessionState.size).toBe(0);
+		await session.dispose();
+		expect(closeSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it("promotes on usage-backed 413 context-overflow errors", async () => {
@@ -473,8 +475,10 @@ describe("AgentSession context promotion", () => {
 
 		expect(session.model?.provider).toBe(nonCodexModel.provider);
 		expect(session.model?.id).toBe(nonCodexModel.id);
-		expect(closeSpy).toHaveBeenCalledTimes(1);
+		// The switch retires the session at once; it closes when the next request commits, or at dispose.
 		expect(session.providerSessionState.size).toBe(0);
+		await session.dispose();
+		expect(closeSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it("clears codex provider session state on manual temporary switch into codex", async () => {
@@ -510,8 +514,10 @@ describe("AgentSession context promotion", () => {
 
 		expect(session.model?.provider).toBe(codexModel.provider);
 		expect(session.model?.id).toBe(codexModel.id);
-		expect(closeSpy).toHaveBeenCalledTimes(1);
+		// The switch retires the session at once; it closes when the next request commits, or at dispose.
 		expect(session.providerSessionState.size).toBe(0);
+		await session.dispose();
+		expect(closeSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it("clears codex provider session state when branching rewrites history", async () => {

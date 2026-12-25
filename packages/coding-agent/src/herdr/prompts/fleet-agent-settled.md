@@ -6,7 +6,6 @@ A peer coding agent managed by Herdr just finished its work in another pane.
 {% if title %}- its last reported task: {{title}}{% endif %}
 
 Read what it produced, then decide the next step yourself:
-
 ```sh
 herdr agent read {{readTarget}} --source recent-unwrapped --lines 120
 ```

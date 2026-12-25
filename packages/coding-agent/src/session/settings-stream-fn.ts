@@ -2,13 +2,15 @@
  * Settings-aware stream wrapper shared by the main agent (sdk.ts) and the
  * advisor agent (AgentSession.#buildAdvisorRuntime).
  *
- * verbosity, stream watchdog budgets, per-provider in-flight caps, and the loop
- * guard out of `Settings`
- * per request, layering them onto whatever options the caller passed. Before
- * this helper existed, advisor turns called bare `streamSimple` while the main
- * turn went through an inline closure that read these settings — so an advisor on
- * OpenRouter never saw `providers.openrouterVariant`, breaking sticky routing
- * and OpenRouter response-cache hits across advisor calls.
+ * Reads configured thinking budgets, Kimi API format, text verbosity, stream
+ * watchdog budgets, per-provider in-flight caps, and the loop guard out of
+ * `Settings` per request, layering them onto whatever options the caller
+ * passed. An effort the user has not set stays off the request, so the model's
+ * own budget still applies. Before this helper existed, advisor turns called
+ * bare `streamSimple` while the main turn went through an inline closure that
+ * read these settings — so an advisor on OpenRouter never saw
+ * `providers.openrouterVariant`, breaking sticky routing and OpenRouter
+ * response-cache hits across advisor calls.
  */
 import { fitOutputTokensToContextWindow, type StreamFn, Tokenizer } from "@oh-my-pi/pi-agent-core";
 import {
@@ -29,13 +31,22 @@ import {
 	cfgModelLoopGuardToolCallReminder,
 	cfgModelLoopGuardEnabled,
 	cfgOmitThinking,
+	cfgThinkingBudgetsHigh,
+	cfgThinkingBudgetsLow,
+	cfgThinkingBudgetsMax,
+	cfgThinkingBudgetsMedium,
+	cfgThinkingBudgetsMinimal,
+	cfgThinkingBudgetsXhigh,
 	cfgThinkingProgressUpdates,
 	cfgThinkingTitles,
 	cfgProvidersAnthropicServerSideFallback,
 	cfgProvidersAnthropicCacheKeepalive,
 	cfgProvidersAnthropicDumpRefusals,
 	cfgProvidersAnthropicSlowMode,
-	cfgProvidersCacheRetention,
+	configuredCacheRetention,
+	cfgProvidersDeltaTunnel,
+	cfgProvidersGeminiStreamToolArguments,
+	cfgProvidersKimiApiFormat,
 	cfgProvidersMaxInFlightRequests,
 	cfgProvidersMuseCodeStoreResponses,
 	cfgProvidersOpenaiCodexDaybreak,
@@ -53,9 +64,7 @@ import {
 
 export function resolveSessionCacheRetention(settings: Settings, subagent: boolean) {
 	const subagentRetention = subagent ? cfgProvidersSubagentCacheRetention.get(settings) : "auto";
-	const cacheRetentionSetting =
-		subagentRetention === "auto" ? cfgProvidersCacheRetention.get(settings) : subagentRetention;
-	return cacheRetentionSetting === "auto" ? undefined : cacheRetentionSetting;
+	return subagentRetention === "auto" ? configuredCacheRetention(settings) : subagentRetention;
 }
 
 /** Apply each API's setting once; standard Responses preferences can only narrow it. */
@@ -103,15 +112,42 @@ export interface SettingsStreamSlowModeContext {
 	disableServerSideFallback?: boolean;
 }
 
+const THINKING_BUDGET_SETTINGS = [
+	["minimal", cfgThinkingBudgetsMinimal],
+	["low", cfgThinkingBudgetsLow],
+	["medium", cfgThinkingBudgetsMedium],
+	["high", cfgThinkingBudgetsHigh],
+	["xhigh", cfgThinkingBudgetsXhigh],
+	["max", cfgThinkingBudgetsMax],
+] as const;
+
+/**
+ * Thinking budgets the user has set. Schema defaults are omitted so an unset
+ * effort still falls through to model policy.
+ */
+function configuredThinkingBudgets(settings: Settings): SimpleStreamOptions["thinkingBudgets"] {
+	const budgets: NonNullable<SimpleStreamOptions["thinkingBudgets"]> = {};
+	let configured = false;
+	for (const [effort, setting] of THINKING_BUDGET_SETTINGS) {
+		if (!setting.isConfigured(settings)) continue;
+		budgets[effort] = setting.get(settings);
+		configured = true;
+	}
+	return configured ? budgets : undefined;
+}
+
 /**
  * Build a {@link StreamFn} that reads provider routing/guard settings from
  * `settings` per call and forwards to `base` (defaults to `streamSimple`).
  *
- * Caller-supplied `streamOptions` normally win. Standard Responses WS requires
- * its opt-in setting and honors either explicit false; the output cap is lowered
- * when prompt plus cap would exceed the model's context window (see
- * {@link fitOutputTokensToContextWindow}); every request this session drives,
- * including side turns like `/btw`, goes through here.
+ * Caller-supplied `streamOptions` normally win, including thinking budgets and
+ * Kimi API format (`auto` leaves the format unset). Only thinking-budget levels
+ * the user has set are added here; an unset level keeps the model's own budget.
+ * Standard Responses WS requires its opt-in setting and honors either explicit
+ * false; the output cap is lowered when prompt plus cap would exceed the model's
+ * context window (see {@link fitOutputTokensToContextWindow}); every request this
+ * session drives, including advisor reviews and side turns like `/btw`, goes
+ * through here.
  */
 export interface SettingsAwareStreamFnOptions extends SettingsStreamSlowModeContext {
 	/** Subagent/advisor sessions take `providers.subagentCacheRetention` unless it is "auto". */
@@ -131,6 +167,10 @@ export function createSettingsAwareStreamFn(
 		const openrouterRoutingPreset = cfgProvidersOpenrouterVariant.get(settings);
 		const openrouterVariant =
 			openrouterRoutingPreset && openrouterRoutingPreset !== "default" ? openrouterRoutingPreset : undefined;
+		// Read per call so a `/settings` change reaches the next request. `auto`
+		// leaves the option unset so live model metadata keeps choosing the format.
+		const configuredKimiApiFormat = cfgProvidersKimiApiFormat.get(settings);
+		const kimiApiFormat = configuredKimiApiFormat === "auto" ? undefined : configuredKimiApiFormat;
 		const textVerbosity =
 			model.api === "openai-codex-responses" || model.api === "openai-responses"
 				? cfgTextVerbosity.get(settings)
@@ -201,11 +241,20 @@ export function createSettingsAwareStreamFn(
 			tokenizer = new Tokenizer(model, { nativeHistoryReplay });
 			tokenizers.set(tokenizerKey, tokenizer);
 		}
-		const maxTokens = fitOutputTokensToContextWindow(model, context, streamOptions?.maxTokens, tokenizer);
+		const { maxTokens, estimatedPromptTokens } = fitOutputTokensToContextWindow(
+			model,
+			context,
+			streamOptions?.maxTokens,
+			tokenizer,
+		);
 		const merged: SimpleStreamOptions = {
 			...streamOptions,
 			maxTokens,
+			estimatedPromptTokens,
+			// Turn recovery owns Stencil retries and fallback. Never start a fresh transport retry loop per turn retry.
+			maxHttpAttempts: streamOptions?.maxHttpAttempts ?? (model.provider === "stencil" ? 1 : undefined),
 			preferWebsockets: resolveWebsocketPreference(settings, model, streamOptions?.preferWebsockets),
+			deltaTunnel: streamOptions?.deltaTunnel ?? cfgProvidersDeltaTunnel.get(settings),
 			openrouterVariant: streamOptions?.openrouterVariant ?? openrouterVariant,
 			textVerbosity: streamOptions?.textVerbosity ?? textVerbosity,
 			thinkingDisplay: callerControlsThinkingDisplay ? streamOptions?.thinkingDisplay : resolvedThinkingDisplay,
@@ -225,6 +274,10 @@ export function createSettingsAwareStreamFn(
 			},
 			thinkingProgressUpdates: streamOptions?.thinkingProgressUpdates ?? cfgThinkingProgressUpdates.get(settings),
 			thinkingTitles: streamOptions?.thinkingTitles ?? cfgThinkingTitles.get(settings),
+			thinkingBudgets: streamOptions?.thinkingBudgets ?? configuredThinkingBudgets(settings),
+			kimiApiFormat: streamOptions?.kimiApiFormat ?? kimiApiFormat,
+			streamFunctionCallArguments:
+				streamOptions?.streamFunctionCallArguments ?? cfgProvidersGeminiStreamToolArguments.get(settings),
 			dumpRefusals: streamOptions?.dumpRefusals ?? cfgProvidersAnthropicDumpRefusals.get(settings),
 			anthropicCacheKeepalive:
 				streamOptions?.anthropicCacheKeepalive ?? cfgProvidersAnthropicCacheKeepalive.get(settings),
@@ -233,10 +286,8 @@ export function createSettingsAwareStreamFn(
 			...(fallbacks !== undefined ? { fallbacks } : {}),
 			...(storeResponses !== undefined ? { storeResponses } : {}),
 			// A per-call worker never switches models: no fallback chain, including a
-			// caller-supplied one, and Factory drops its own refusal chain.
-			...(slowModeContext?.disableServerSideFallback || cfgOffline.get(settings)
-				? { fallbacks: undefined, disableServerSideFallback: true }
-				: {}),
+			// caller-supplied one.
+			...(slowModeContext?.disableServerSideFallback || cfgOffline.get(settings) ? { fallbacks: undefined } : {}),
 			...(codexAccessPrograms !== undefined ? { codexAccessPrograms } : {}),
 			...(slowModeHooks !== undefined ? { anthropicSlowMode: slowModeHooks } : {}),
 		};

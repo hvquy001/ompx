@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import * as timers from "node:timers/promises";
-import { APP_DISPLAY_NAME, APP_NAME, logger, ptree, untilAborted } from "@oh-my-pi/pi-utils";
+import { APP_DISPLAY_NAME, APP_NAME, logger, ptree, raiseOomScore, untilAborted } from "@oh-my-pi/pi-utils";
 import { NON_INTERACTIVE_ENV } from "../exec/non-interactive-env";
 import { DapClient } from "./client";
 import type {
@@ -1338,6 +1338,7 @@ export class DapSessionManager {
 				},
 				detached: true,
 			});
+			raiseOomScore(proc.pid);
 			// Consume the child's stdout — ptree pipes it but drains only stderr,
 			// so an unconsumed stream buffers unboundedly in this process.
 			void drainTerminalStdout(proc.stdout, session);

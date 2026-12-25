@@ -89,10 +89,12 @@ async function withCli(
 				cacheWarming: "off",
 			},
 			compaction: { enabled: false },
-			// OMPx setup migrations (and RPC's protocol default) turn live learning on; its classifier would be an
-			// extra model request through the same provider, so pin setup as applied and learning off.
+			// OMPx setup migrations (and RPC's protocol default) turn live learning on, and the fork enables the
+			// advisor by default. Both send extra requests through the same provider, consuming scripted
+			// responses, so pin setup as applied and turn both off.
 			setupVersion: SETUP_CONFIG_VERSION,
 			learning: { enabled: false },
+			advisor: { enabled: false },
 			bash: { allowCompoundCommands: true, direnv: "off" },
 		}),
 	);

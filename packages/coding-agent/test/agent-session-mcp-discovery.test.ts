@@ -183,6 +183,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -230,6 +231,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": false }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -272,6 +274,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": false }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -312,6 +315,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": false }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -366,6 +370,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -414,6 +419,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -459,6 +465,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			defaultSelectedMCPServerNames: ["slack"],
 			rebuildSystemPrompt: async toolNames => ({
@@ -506,6 +513,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -541,6 +549,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry: new Map([[readTool.name, readTool]]),
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -579,6 +588,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -624,6 +634,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -669,6 +680,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			initialSelectedMCPToolNames: ["mcp__docs_search"],
 			defaultSelectedMCPToolNames: ["mcp__docs_search"],
@@ -718,6 +730,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			initialSelectedMCPToolNames: ["mcp__docs_search"],
 			defaultSelectedMCPToolNames: ["mcp__docs_search"],
@@ -755,7 +768,6 @@ describe("AgentSession MCP discovery", () => {
 		expect(olderSessionFile).toBeString();
 		await olderSessionManager.rewriteEntries();
 		const olderSessionBeforeSwitch = fs.readFileSync(olderSessionFile!, "utf8");
-		const olderSessionMtimeBeforeSwitch = fs.statSync(olderSessionFile!).mtimeMs;
 
 		const sessionManager = SessionManager.create(tempDir, tempDir);
 		const originalSessionFile = sessionManager.getSessionFile();
@@ -787,6 +799,7 @@ describe("AgentSession MCP discovery", () => {
 			}),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			initialSelectedMCPToolNames: ["mcp__docs_search"],
 			defaultSelectedMCPToolNames: ["mcp__docs_search"],
@@ -809,7 +822,6 @@ describe("AgentSession MCP discovery", () => {
 		expect(sessionManager.buildSessionContext().hasPersistedMCPToolSelection).toBe(true);
 		await sessionManager.rewriteEntries();
 		const originalSessionBeforeSwitch = fs.readFileSync(originalSessionFile!, "utf8");
-		const originalSessionMtimeBeforeSwitch = fs.statSync(originalSessionFile!).mtimeMs;
 		await Bun.sleep(20);
 
 		failPromptRebuild = true;
@@ -827,8 +839,11 @@ describe("AgentSession MCP discovery", () => {
 		expect(session.getSelectedMCPToolNames()).toEqual([]);
 		expect(session.getActiveToolNames()).toEqual(["read"]);
 		expect(session.systemPrompt).toEqual(["tools:read"]);
-		expect(fs.readFileSync(olderSessionFile!, "utf8")).toBe(olderSessionBeforeSwitch);
-		expect(fs.statSync(olderSessionFile!).mtimeMs).toBe(olderSessionMtimeBeforeSwitch);
+		// Switching appends only the activation marker; history and metadata stay as persisted.
+		const olderSessionAfterSwitch = fs.readFileSync(olderSessionFile!, "utf8");
+		expect(olderSessionAfterSwitch.startsWith(olderSessionBeforeSwitch)).toBe(true);
+		const appended = olderSessionAfterSwitch.slice(olderSessionBeforeSwitch.length).trim().split("\n");
+		expect(appended.map(line => JSON.parse(line).customType)).toEqual(["session_activation"]);
 
 		await session.switchSession(originalSessionFile!);
 		expect(session.sessionFile).toBe(originalSessionFile);
@@ -837,8 +852,10 @@ describe("AgentSession MCP discovery", () => {
 		expect(session.getSelectedMCPToolNames()).toEqual(["mcp__docs_search"]);
 		expect(session.getActiveToolNames()).toEqual(["read", "mcp__docs_search"]);
 		expect(session.systemPrompt).toEqual(["tools:read,mcp__docs_search"]);
-		expect(fs.readFileSync(originalSessionFile!, "utf8")).toBe(originalSessionBeforeSwitch);
-		expect(fs.statSync(originalSessionFile!).mtimeMs).toBe(originalSessionMtimeBeforeSwitch);
+		const originalSessionAfterSwitch = fs.readFileSync(originalSessionFile!, "utf8");
+		expect(originalSessionAfterSwitch.startsWith(originalSessionBeforeSwitch)).toBe(true);
+		const reappended = originalSessionAfterSwitch.slice(originalSessionBeforeSwitch.length).trim().split("\n");
+		expect(reappended.map(line => JSON.parse(line).customType)).toEqual(["session_activation"]);
 	});
 
 	it("restores explicit MCP defaults after startup outage once tools recover in a new session", async () => {
@@ -863,6 +880,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			initialSelectedMCPToolNames: ["mcp__docs_search", "mcp__slack_send_message"],
 			defaultSelectedMCPToolNames: ["mcp__docs_search", "mcp__slack_send_message"],
@@ -923,6 +941,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({
 				systemPrompt: [`tools:${toolNames.join(",")}`],
@@ -957,6 +976,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": true }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: true,
 			rebuildSystemPrompt: async toolNames => ({ systemPrompt: [`tools:${toolNames.join(",")}`] }),
 		});
@@ -1000,6 +1020,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "tools.discoveryMode": "all" }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({ systemPrompt: [`tools:${toolNames.join(",")}`] }),
 		});
@@ -1026,6 +1047,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": false }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({ systemPrompt: [`tools:${toolNames.join(",")}`] }),
 		});
@@ -1046,7 +1068,7 @@ describe("AgentSession MCP discovery", () => {
 		);
 		const text = textOf(result);
 		expect(Buffer.byteLength(text)).toBeLessThan(Buffer.byteLength(big));
-		expect(text).toContain("artifact://");
+		expect(text).toContain("local://");
 		expect(result.isError).toBeFalsy();
 		const meta = (result.details as { meta?: OutputMeta }).meta;
 		expect(meta?.truncation?.artifactId).toBeDefined();
@@ -1064,6 +1086,7 @@ describe("AgentSession MCP discovery", () => {
 			settings: mcpTestSettings({ "mcp.discoveryMode": false }),
 			modelRegistry: {} as never,
 			toolRegistry,
+			builtInToolNames: ["read"],
 			mcpDiscoveryEnabled: false,
 			rebuildSystemPrompt: async toolNames => ({ systemPrompt: [`tools:${toolNames.join(",")}`] }),
 		});

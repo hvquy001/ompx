@@ -1,4 +1,3 @@
-
 **Tasks: verbatim content strings, NEVER auto-generated IDs; no "task-1"/"task-N". Pass content in `task`.**
 
 Params: `op` plus `list`, `items`, `task`, `phase` only (no `tasks` field). Examples:

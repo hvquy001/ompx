@@ -54,6 +54,10 @@ function headLine(theme: Theme, entry: SubagentEntry, width: number, label: stri
 		const room = width - visibleWidth(line) - 1;
 		if (room > 0) line += ` ${theme.fg("muted", truncate(entry.preview, room))}`;
 	}
+	if (entry.stats) {
+		const stats = `${theme.symbols.symbol("sep.dot")}${entry.stats}`;
+		if (visibleWidth(line) + visibleWidth(stats) <= width) line += theme.fg("dim", stats);
+	}
 	return truncate(line, width, "");
 }
 

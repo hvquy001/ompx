@@ -43,6 +43,7 @@ import {
 import type { SessionEntryBase, SessionInitEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { spotlightAllowed } from "@oh-my-pi/pi-coding-agent/spotlight/access";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { buildWakeRelayBody } from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -533,7 +534,7 @@ describe("persisted subagent revival", () => {
 		const created = stubCreate();
 		await revivePersisted();
 
-		expect(created.options).toMatchObject({ enableLsp: true, mcpManager: hostileMcp });
+		expect(created.options).toMatchObject({ enableLsp: true, enableMCP: true, mcpManager: hostileMcp });
 		expect(created.options?.mcpTools?.map(tool => tool.name)).toEqual(["mcp__server_read"]);
 		expect([created.options?.restrictToolNames, created.options?.customTools]).toEqual([undefined, undefined]);
 	});
@@ -547,6 +548,7 @@ describe("persisted subagent revival", () => {
 		);
 		const scoped = stubCreate();
 		await revivePersisted({ mcpServers: ["alpha"] });
+		expect(scoped.options).toMatchObject({ enableMCP: true, mcpServers: ["alpha"] });
 		expect(scoped.options?.mcpTools?.map(tool => tool.name)).toEqual(["mcp__alpha_read"]);
 	});
 
@@ -586,7 +588,7 @@ describe("persisted subagent revival", () => {
 		});
 		stubCreate();
 		await revivePersisted({ agent: "scout" });
-		expect(budget).toBe(100);
+		expect(budget).toBe(40);
 	});
 
 	it("restores the live account pool for the persisted agent name, so a revived agent stays restricted", async () => {
@@ -1025,6 +1027,18 @@ describe("persisted subagent revival", () => {
 		expect(shouldCompact(144_001, 200_000, revivedCompaction)).toBe(true);
 	});
 
+	it("follows its agent's current Spotlight entry, as a resumed session follows the experiment switch", async () => {
+		const settings = Settings.isolated({
+			"spotlight.experiment.enabled": true,
+			"task.agentSpotlightOverrides": { reviewer: false },
+		});
+		const created = stubCreate();
+		await revivePersisted({ agent: "reviewer" }, { settings });
+		expect(spotlightAllowed(revivedSettings(created))).toBe(false);
+		await revivePersisted({ agent: "worker" }, { settings });
+		expect(spotlightAllowed(revivedSettings(created))).toBe(true);
+	});
+
 	it("caps a revived subagent's cache warming at streaming, like a fresh spawn, so it never warms once settled", async () => {
 		const created = stubCreate();
 		await revivePersisted({}, { settings: Settings.isolated({ "providers.cacheWarming": "idle" }) });
@@ -1449,14 +1463,14 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		const spawned = await spawn(makeTempDir(), subagentPrompt);
 		expect(spawned.requests.at(-1)!.join("\n")).toContain("(no other agents)");
 		registerPeer();
-		await spawned.session.refreshBaseSystemPrompt(() => false);
+		await spawned.session.proposeHeadRefresh(() => false);
 		expect(spawned.session.systemPrompt.join("\n")).not.toContain("`Peer`");
 		const { live, warm } = await parkAndRevive(subagentPrompt);
 		await promptIdle(live, "next");
 		expect(warm.requests[0]).toEqual(spawned.requests.at(-1)!);
 		// A rebuild after the revive keeps the roster too: a live one would rewrite the cached conversation.
 		const revivedPrompt = [...live.systemPrompt];
-		await live.refreshBaseSystemPrompt();
+		await live.proposeHeadRefresh();
 		expect(live.systemPrompt).toEqual(revivedPrompt);
 	});
 
@@ -1470,7 +1484,7 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		expect(sentPrompt.join("\n")).toContain("`Peer` — Peer (sub, running): reading a.ts");
 
 		AgentRegistry.global().setActivity("Peer", "editing b.ts");
-		await spawned.session.refreshBaseSystemPrompt();
+		await spawned.session.proposeHeadRefresh();
 		await promptIdle(spawned.session, "next");
 		expect(spawned.requests.at(-1)).toEqual(sentPrompt);
 
@@ -1503,7 +1517,7 @@ describe("cold revival replays the system prompt the last request sent", () => {
 				if (!rebuildInWindow) return;
 				rebuildInWindow = false;
 				batch = 2;
-				await session.refreshBaseSystemPrompt();
+				await session.proposeHeadRefresh();
 			},
 		});
 		rebuildInWindow = true;

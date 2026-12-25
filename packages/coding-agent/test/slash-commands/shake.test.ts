@@ -50,7 +50,9 @@ describe("/shake dispatch", () => {
 				skills: [],
 				sessionManager: { getCwd: () => process.cwd() },
 				setSlashCommands: () => {},
+				isSpotlightCompactionAvailable: () => false,
 			},
+			{ plan: true, loop: true, goal: true },
 			async () => [],
 		);
 		const advertised = commands.find(c => c.name === "shake");

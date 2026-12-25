@@ -37,9 +37,13 @@ describe("AgentSession /prewalk off", () => {
 				execute: async () => ({ content: [{ type: "text" as const, text: name }] }),
 			})),
 			settings: {
+				// The done review consults a live model and waits 5s when it is unreachable.
+				"advisor.enabled": false,
+				"autonomy.stopGate": false,
 				"prewalk.enabled": true,
 				modelRoles: { default: `${primaryId}:medium`, smol: `${targetId}:medium` },
 			},
+
 			agent: {
 				convertToLlm,
 				streamFn: (model, context, options) => {
@@ -60,6 +64,7 @@ describe("AgentSession /prewalk off", () => {
 			settings,
 			collabGuest: false,
 			showStatus: vi.fn(),
+			showWarning: vi.fn(),
 			composer: { clearDraft: vi.fn() },
 			refreshSlashCommandState: vi.fn(),
 		} as unknown as InteractiveModeContext;

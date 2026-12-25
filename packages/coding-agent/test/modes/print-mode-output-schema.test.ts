@@ -109,6 +109,9 @@ describe("print mode with an output schema", () => {
 			modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
 			sessionManager: SessionManager.inMemory(tempDir.path()),
 			settings: Settings.isolated({
+				// OMPx enables the advisor by default (upstream does not). It would share this mock
+				// model, and its turns would hold the headless advisor drain open.
+				"advisor.enabled": false,
 				"retry.enabled": false,
 				"compaction.enabled": false,
 				...(options.printWake === undefined ? {} : { "async.printWake": options.printWake }),

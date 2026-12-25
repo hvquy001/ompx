@@ -52,6 +52,8 @@ it("sends a vibe-mode parent's tool schemas from its /tan clone, whose vibe call
 		"marketplace.autoUpdate": "off",
 		"compaction.enabled": false,
 		"task.enableLsp": false,
+		// A /tan clone runs without an advisor, so a parent with one would also declare `consult`.
+		"advisor.enabled": false,
 	});
 	try {
 		const { session: parent } = await sdk.createAgentSession({
@@ -108,6 +110,7 @@ it("sends a vibe-mode parent's tool schemas from its /tan clone, whose vibe call
 				throw new Error(message);
 			},
 			showWarning: () => {},
+			dispatchTangent: () => ({ start: () => {}, [Symbol.dispose]: () => {} }),
 			showStatus: () => {},
 		} as unknown as InteractiveModeContext;
 		await new TanCommandController(context).start("Check the deploy host");

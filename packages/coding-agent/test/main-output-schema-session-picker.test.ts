@@ -39,7 +39,7 @@ it("refuses the foreign import picker in a schema launch", async () => {
 	expect(stdout).toBe("");
 	expect(thrown).toEqual(
 		new CliUsageError(
-			"--output-schema cannot open the session picker; import with plain `omp --from-claude` first, then pass its id to --resume.",
+			"--output-schema cannot open the session picker; import with plain `ompx --from-claude` first, then pass its id to --resume.",
 		),
 	);
 }, 15_000);

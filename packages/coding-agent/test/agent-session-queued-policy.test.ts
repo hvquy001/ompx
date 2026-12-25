@@ -144,8 +144,8 @@ describe("queued user delivery policy", () => {
 		const events: BeforeAgentStartEvent[] = [];
 		const delivered: AgentMessage[] = [];
 		const manager = SessionManager.inMemory();
-		// Only credential lookup is needed; requests use the local scripted provider.
-		const registry = { getApiKey: async () => "test-key" } as unknown as ModelRegistry;
+		// Only credential and model lookups are needed; requests use the local scripted provider.
+		const registry = { getApiKey: async () => "test-key", find: () => undefined } as unknown as ModelRegistry;
 		let beforePrepare: (() => Promise<void>) | undefined;
 		const extensions = [
 			extension("policy", async event => {
@@ -251,6 +251,7 @@ describe("queued user delivery policy", () => {
 		const settings = Settings.isolated({
 			"compaction.enabled": false,
 			"todo.enabled": false,
+			"autonomy.stopGate": false,
 			"tools.commands": false,
 			"memory.backend": backendId,
 			"mnemopi.dbPath": dir.join("memory.db"),
@@ -327,7 +328,7 @@ describe("queued user delivery policy", () => {
 			expect(fx.prompt(0)).not.toContain("recall-1");
 			if (recalled) expect(fx.prompt(0)).toContain("recall-2");
 			for (const next of ["continue", "after canonical rebuild"]) {
-				if (next !== "continue") await session.refreshBaseSystemPrompt();
+				if (next !== "continue") await session.proposeHeadRefresh();
 				await session.prompt(next);
 				expect(fx.recalls()).toBe(2);
 				if (recalled) expect(fx.prompt(-1).match(/recall-2/g)).toHaveLength(1);
@@ -341,10 +342,7 @@ describe("queued user delivery policy", () => {
 			return "recovered recall";
 		});
 		await session.prompt("lookup unavailable");
-		// mnemopi's background agent_start lookup races the failed prompt lookup,
-		// wins it, and publishes the recovered snippet while turn 1's prompt is
-		// built.
-		expect(fx.prompt(0)).toContain("recovered recall");
+		expect(fx.prompt(0)).not.toContain("recovered recall");
 		await session.prompt("lookup recovered");
 		expect(fx.recalls()).toBe(2);
 		expect(fx.prompt(1)).toContain("recovered recall");
@@ -460,7 +458,7 @@ describe("queued user delivery policy", () => {
 	it.each([64, 512])("bounds real mnemopi staged recall at an injection limit of %s", async limit => {
 		const fx = await setupMemory("mnemopi", () => `recall prefix ${"memory detail ".repeat(500)}recall overflow`);
 		cfgMnemopiInjectionTokenLimit.set(session.settings, limit);
-		await session.refreshBaseSystemPrompt();
+		await session.proposeHeadRefresh();
 		await session.prompt("bounded first recall");
 		// Recall is staged as a hidden message, not appended to the prompt, so the
 		// budget bounds that block alone rather than the backend instructions.
@@ -470,7 +468,7 @@ describe("queued user delivery policy", () => {
 		expect(memoryPrompt.includes("recall prefix")).toBe(limit !== 64);
 
 		cfgMnemopiInjectionTokenLimit.set(session.settings, 6000);
-		await session.refreshBaseSystemPrompt();
+		await session.proposeHeadRefresh();
 		await session.prompt("use the committed full recall");
 		expect(fx.recalls()).toBe(1);
 		// GAP (measured, mnemopi only): a raised budget cannot reach the full recall.
@@ -576,7 +574,7 @@ describe("queued user delivery policy", () => {
 		const { requests, events, pausePreparation } = setup(undefined, async () => ({ systemPrompt: rebuilt }), {
 			policy,
 		});
-		pausePreparation(() => session.refreshBaseSystemPrompt());
+		pausePreparation(() => session.proposeHeadRefresh());
 		await session.steer("first");
 		await session.waitForIdle();
 		expect(events).toHaveLength(1);

@@ -12,9 +12,12 @@ function createRuntimeHarness(options?: { host?: string; port?: number }) {
 		"browser.annotateHttpPort": options?.port ?? 65_535,
 	});
 	const setText = vi.fn();
+	const sessionManager = { getCwd: vi.fn(() => "/tmp") };
 	const session = {
 		sessionName: "Annotate allocation test",
 		sessionId: "session-annotate-allocation",
+		sessionManager,
+		settings,
 		yieldQueue: { enqueue },
 	};
 	const runtime = {
@@ -23,9 +26,11 @@ function createRuntimeHarness(options?: { host?: string; port?: number }) {
 		settings,
 		ctx: {
 			session,
-			sessionManager: { getCwd: vi.fn(() => "/tmp") },
+			sessionManager,
 			settings,
+
 			editor: { setText },
+			composer: { clearDraft: vi.fn() },
 			showStatus: output,
 			refreshSlashCommandState: vi.fn(),
 		} as unknown as InteractiveModeContext,

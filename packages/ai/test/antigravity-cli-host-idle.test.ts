@@ -103,7 +103,7 @@ class Harness {
 	step(messages: readonly Message[], host: AgyHost, tools?: Context["tools"]): Promise<StepWriter> {
 		const context = { messages, ...(tools ? { tools } : {}) } as Context;
 		const writer = this.writer();
-		return host.step(this.model, context, {}, writer).then(() => writer);
+		return host.step(this.model, context, { geminiDir: this.geminiDir }, writer).then(() => writer);
 	}
 
 	armedIdleStop(idleStopMs: number): FakeTimer | undefined {
@@ -160,7 +160,7 @@ describe("AgyHost idle stop", () => {
 	it("stops the transport on the idle timer and reloads the same conversation on the next turn", async () => {
 		const harness = new Harness();
 		const idleStopMs = 1_000;
-		const host = new AgyHost(harness.geminiDir, {
+		const host = new AgyHost({
 			idleStopMs,
 			schedule: harness.schedule,
 			startTransport: harness.startTransport,
@@ -187,7 +187,7 @@ describe("AgyHost idle stop", () => {
 	it("does not arm the idle timer while a tool call is parked", async () => {
 		const harness = new Harness();
 		const idleStopMs = 1_000;
-		const host = new AgyHost(harness.geminiDir, {
+		const host = new AgyHost({
 			idleStopMs,
 			schedule: harness.schedule,
 			startTransport: options => {
@@ -234,7 +234,7 @@ describe("AgyHost sibling tool calls", () => {
 	it("hands parallel MCP calls to omp one step at a time on the same live conversation", async () => {
 		const harness = new Harness();
 		const outputs: McpToolOutput[] = [];
-		const host = new AgyHost(harness.geminiDir, {
+		const host = new AgyHost({
 			schedule: harness.schedule,
 			startTransport: options => {
 				const connection = {

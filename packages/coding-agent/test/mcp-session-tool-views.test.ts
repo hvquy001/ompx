@@ -421,7 +421,8 @@ const AGENT: AgentDefinition = {
 	description: "MCP tool scope test agent",
 	systemPrompt: `You are a test agent (${AGENT_MARKER}).`,
 	source: "bundled",
-	tools: ["read"],
+	// OMPx enforces explicit agent tool allowlists on MCP proxy tools too.
+	tools: ["read", createMCPToolName("alpha", LOADER_TOOL), createMCPToolName("alpha", LOADED_TOOL)],
 };
 
 function setEnv(key: string, value: string | undefined): void {
@@ -604,6 +605,7 @@ describe("a parked subagent's MCP tool view", () => {
 					"todo.enabled": false,
 					"todo.reminders": false,
 					"advisor.enabled": false,
+					"tools.discoveryMode": "off",
 					modelRoles: { default: MODEL },
 				}),
 				authStorage,

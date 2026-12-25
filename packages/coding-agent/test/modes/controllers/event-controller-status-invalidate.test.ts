@@ -13,7 +13,7 @@ import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/typ
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 
 function createContext() {
-	const statusLine = { invalidate: vi.fn(), markActivityStart: vi.fn(), markActivityEnd: vi.fn() };
+	const statusLine = { invalidate: vi.fn(), refresh: vi.fn(), markActivityStart: vi.fn(), markActivityEnd: vi.fn() };
 	const updateEditorTopBorder = vi.fn();
 	const ctx = {
 		isInitialized: true,
@@ -38,6 +38,8 @@ function createContext() {
 		ui: { setEagerNativeScrollbackRebuild: vi.fn(), requestRender: vi.fn() },
 		clearPinnedError: vi.fn(),
 		ensureLoadingAnimation: vi.fn(),
+		clearWorking: vi.fn(() => false),
+		syncRetryHintRow: vi.fn(),
 	} as unknown as InteractiveModeContext;
 	return { ctx, statusLine, updateEditorTopBorder };
 }
@@ -61,23 +63,23 @@ describe("EventController status-line invalidation", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("does not invalidate git/PR caches per event, but still refreshes the top border", async () => {
-		const { ctx, statusLine, updateEditorTopBorder } = createContext();
+	it("does not invalidate or refresh git/PR caches per event", async () => {
+		const { ctx, statusLine } = createContext();
 		const controller = new EventController(ctx);
 
 		await controller.handleEvent(NON_TURN_EVENT);
 		await controller.handleEvent(NON_TURN_EVENT);
 
 		expect(statusLine.invalidate).not.toHaveBeenCalled();
-		expect(updateEditorTopBorder).toHaveBeenCalled();
+		expect(statusLine.refresh).not.toHaveBeenCalled();
 	});
 
-	it("invalidates git/PR caches once at turn end (agent_end safety net)", async () => {
+	it("refreshes git/PR chrome once at turn end (agent_end safety net)", async () => {
 		const { ctx, statusLine } = createContext();
 		const controller = new EventController(ctx);
 
 		await controller.handleEvent({ type: "agent_end", messages: [] } as unknown as AgentSessionEvent);
 
-		expect(statusLine.invalidate).toHaveBeenCalledTimes(1);
+		expect(statusLine.refresh).toHaveBeenCalledTimes(1);
 	});
 });

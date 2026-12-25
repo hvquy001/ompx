@@ -110,6 +110,8 @@ export interface TaskItem {
 	role?: string;
 	/** Legacy fork alias for {@link task}. */
 	assignment?: string;
+	/** Delivery of this background spawn's result; overrides the call's {@link TaskParams.wake}. */
+	wake?: "each" | "all";
 }
 
 /**
@@ -157,6 +159,11 @@ export interface TaskParams {
 	role?: string;
 	/** Legacy fork alias for {@link task}. */
 	assignment?: string;
+	/**
+	 * Batch form: `"each"` (default) delivers every background result as it lands; `"all"` holds each
+	 * briefly for the others and delivers them in batches. Per-item `wake` overrides it.
+	 */
+	wake?: "each" | "all";
 }
 
 /**

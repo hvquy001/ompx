@@ -344,8 +344,10 @@ describe("InteractiveMode orchestrator mode", () => {
 			expect(session.getActiveToolNames()).toContain(toolName);
 		}
 
+		const currentModel = session.agent.state.model;
+		if (!currentModel) throw new Error("Expected active model");
 		const smallerContextModel = {
-			...session.agent.state.model,
+			...currentModel,
 			id: "claude-sonnet-4-5-smaller-context",
 			contextWindow: 275_000,
 		};

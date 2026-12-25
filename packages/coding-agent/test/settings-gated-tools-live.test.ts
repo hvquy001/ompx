@@ -110,7 +110,7 @@ describe("settings-gated tools in a live session", () => {
 	});
 
 	it("never widens an explicit tool list", async () => {
-		const settings = Settings.isolated({ "grep.enabled": false, "github.enabled": false });
+		const settings = Settings.isolated({ "grep.enabled": false, "github.enabled": false, "advisor.enabled": false });
 		const session = await startSession(settings, ["read", "bash"]);
 		const before = session.getActiveToolNames();
 		expect(before).not.toContain("grep");

@@ -23,14 +23,30 @@ function resolveLocalPromptFile(mode: InteractiveMode, filePath = "local://LOOP_
 }
 
 describe("InteractiveMode loop auto-submit", () => {
-	// Per-test session/mode: the prompt-file cases assert first-capture and reuse behavior,
-	// which is only observable from a clean loop-prompt state.
-	const harness = useModeHarness({}, "each");
 	let mode: InteractiveMode;
 	let session: AgentSession;
 	let pendingInput: Promise<SubmittedUserInput> | undefined;
 	/** Session activity flags the loop gate reads; every test starts idle. */
 	const busy = { isCompacting: false, isStreaming: false, hasPostPromptWork: false, isRunActive: false };
+
+	// Registered before the harness: hooks run in registration order, and this cleanup
+	// needs the mode and global settings that the harness's `afterEach` disposes.
+	afterEach(async () => {
+		mode.disableLoopMode("Loop mode disabled.");
+		mode.cancelPendingSubmission();
+		mode.composer.setDraft("");
+		mode.onInputCallback?.({ text: "", cancelled: true, started: false });
+		await pendingInput;
+		pendingInput = undefined;
+		mode.vibeModeEnabled = false;
+		for (const key in busy) Reflect.deleteProperty(session, key);
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	// Per-test session/mode: the prompt-file cases assert first-capture and reuse behavior,
+	// which is only observable from a clean loop-prompt state.
+	const harness = useModeHarness({}, "each");
 
 	beforeEach(async () => {
 		({ mode, session } = harness);
@@ -54,19 +70,6 @@ describe("InteractiveMode loop auto-submit", () => {
 			busy[key as keyof typeof busy] = false;
 			Object.defineProperty(session, key, { configurable: true, get: () => busy[key as keyof typeof busy] });
 		}
-	});
-
-	afterEach(async () => {
-		mode.disableLoopMode("Loop mode disabled.");
-		mode.cancelPendingSubmission();
-		mode.composer.setDraft("");
-		mode.onInputCallback?.({ text: "", cancelled: true, started: false });
-		await pendingInput;
-		pendingInput = undefined;
-		mode.vibeModeEnabled = false;
-		for (const key in busy) Reflect.deleteProperty(session, key);
-		vi.useRealTimers();
-		vi.restoreAllMocks();
 	});
 
 	/** Enables the loop (with `prompt`, when given) and collects what `getUserInput` resolves. */

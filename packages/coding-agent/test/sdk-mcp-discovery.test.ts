@@ -728,7 +728,9 @@ describe("createAgentSession MCP discovery prompt gating", () => {
 			],
 		});
 		try {
-			expect(resumedSession.thinkingLevel).toBe(ThinkingLevel.Off);
+			// The restored "off" runs as the model's lowest effort (it cannot turn thinking off),
+			// not as the "high" default.
+			expect(resumedSession.thinkingLevel).toBe(ThinkingLevel.Medium);
 			expect(resumedSession.serviceTierByFamily).toEqual({ openai: "priority" });
 			expect(resumedSession.getSelectedMCPToolNames()).toEqual(["mcp__slack_post_message"]);
 			expect(resumedSession.getActiveToolNames()).toEqual(

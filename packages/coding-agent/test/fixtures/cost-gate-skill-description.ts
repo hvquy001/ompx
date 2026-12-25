@@ -41,6 +41,8 @@ try {
 		"marketplace.autoUpdate": "off",
 		// MCP tools present as eval namespaces, so their routing hint is the model request under test.
 		"mcp.evalNamespaces": true,
+		// The fork's default tool set resolves `auto` discovery to `all`, which hides MCP tools from eval.
+		"tools.discoveryMode": "off",
 		"providers.maxInFlightRequests": mode === "queued" ? { denied: 1 } : {},
 	});
 	settings.setModelRole("default", "denied/probe");

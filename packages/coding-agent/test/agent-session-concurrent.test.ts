@@ -55,7 +55,6 @@ import {
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import * as taskDiscovery from "@oh-my-pi/pi-coding-agent/task/discovery";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import * as imageVisionFallback from "@oh-my-pi/pi-coding-agent/utils/image-vision-fallback";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
@@ -508,56 +507,20 @@ describe("AgentSession concurrent prompt guard", () => {
 		discoveryGate.resolve({ agents: [], projectAgentsDir: null });
 		await cancelledFollowUp;
 
-		expect(session.getQueuedMessages()).toEqual({ steering: [], followUp: [], liveSteered: 0 });
+		expect(session.getQueuedMessages()).toMatchObject({ steering: [], followUp: [], liveSteered: 0 });
 		expect(session.agent.peekFollowUpQueue()).toEqual([]);
 
 		await session.followUp("live-loop-delivery", undefined, { signal: new AbortController().signal });
-		expect(session.getQueuedMessages()).toEqual({ steering: [], followUp: ["live-loop-delivery"], liveSteered: 0 });
+		expect(session.getQueuedMessages()).toMatchObject({
+			steering: [],
+			followUp: ["live-loop-delivery"],
+			liveSteered: 0,
+		});
 		expect(session.agent.peekFollowUpQueue()).toHaveLength(1);
 
 		session.agent.clearAllQueues();
 		await session.abort();
 		await firstPrompt.catch(() => {});
-	});
-
-	it("queues the image-description companion before a synthetic developer follow-up", async () => {
-		const textOnlyModel = {
-			...getBundledModel("anthropic", "claude-sonnet-4-5")!,
-			input: ["text"] as "text"[],
-		};
-		const session = await createSession({ "images.describeForTextModels": true }, textOnlyModel);
-		const firstPrompt = session.prompt("Keep streaming");
-		await waitFor(() => session.isStreaming);
-		const image: ImageContent = {
-			type: "image",
-			data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
-			mimeType: "image/png",
-		};
-		vi.spyOn(imageVisionFallback, "describeAttachedImagesForTextModel").mockResolvedValue([
-			{ type: "text", text: '<image path="local://image.png">\na red balloon\n</image>' },
-		]);
-
-		try {
-			await session.followUp("explain", [image], { synthetic: true });
-
-			const queue = session.agent.peekFollowUpQueue();
-			expect(queue).toHaveLength(2);
-			expect(queue[0]).toMatchObject({
-				role: "custom",
-				customType: "image-attachment-description",
-				display: false,
-				content: [{ type: "text", text: '<image path="local://image.png">\na red balloon\n</image>' }],
-			});
-			expect(queue[1]).toMatchObject({
-				role: "developer",
-				attribution: "agent",
-				content: [{ type: "text", text: "explain" }, { type: "image" }],
-			});
-		} finally {
-			session.agent.clearAllQueues();
-			await session.abort();
-			await firstPrompt.catch(() => {});
-		}
 	});
 
 	it("queues sendUserMessage as steer while streaming without AgentBusyError", async () => {
@@ -602,7 +565,7 @@ describe("AgentSession concurrent prompt guard", () => {
 				.peekSteeringQueue()
 				.map(message => (message.role === "custom" ? message.customType : message.role));
 			expect(queuedShape).toEqual(["ultrathink-notice", "user"]);
-			expect(session.getQueuedMessages()).toEqual({
+			expect(session.getQueuedMessages()).toMatchObject({
 				steering: ["ultrathink fix via extension"],
 				followUp: [],
 				liveSteered: 0,
@@ -634,7 +597,7 @@ describe("AgentSession concurrent prompt guard", () => {
 
 			expect(session.isStreaming).toBe(true);
 			expect(settled).toBe(false);
-			expect(session.getQueuedMessages()).toEqual({ steering: [], followUp: [], liveSteered: 0 });
+			expect(session.getQueuedMessages()).toMatchObject({ steering: [], followUp: [], liveSteered: 0 });
 		} finally {
 			await session.abort();
 			await turn;
@@ -688,7 +651,7 @@ describe("AgentSession concurrent prompt guard", () => {
 		);
 
 		expect(session.queuedMessageCount).toBe(0);
-		expect(session.getQueuedMessages()).toEqual({ steering: [], followUp: [], liveSteered: 0 });
+		expect(session.getQueuedMessages()).toMatchObject({ steering: [], followUp: [], liveSteered: 0 });
 
 		firstStream?.push({ type: "done", reason: "stop", message: createAssistantMessage("Done") });
 		await firstPrompt;

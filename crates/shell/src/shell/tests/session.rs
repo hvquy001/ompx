@@ -599,7 +599,10 @@ async fn endless_nul_input_is_not_kept() {
 	assert!(result.timed_out, "{result:?}");
 	let read = read1 - read0;
 	let grew = rss1.saturating_sub(rss0);
-	assert!(read >= 1 << 20, "the read did not run: {read} bytes read in 1 s");
+	// GitHub-hosted runners under full nextest load can dip below 1 MiB/s (~800
+	// KiB/s observed); 256 KiB/s still proves `read` ran actively while `grew <
+	// read / 4` catches NUL retention.
+	assert!(read >= 256 << 10, "the read did not run: {read} bytes read in 1 s");
 	assert!(grew < read / 4, "kept {grew} bytes of {read} read");
 }
 
@@ -1762,6 +1765,26 @@ async fn quoted_heredoc_in_chain_runs_via_single_path() {
 	// trailing command still runs in order.
 	assert_eq!(output, "hello $USER\nafter\n");
 	assert!(!output.contains("unterminated"));
+}
+
+/// Regression for #23554: an EXIT trap set in a chain, directly or through
+/// `command` / `builtin`, runs after the whole chain, not after its segment.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn exit_trap_in_chain_runs_after_the_chain() {
+	let root = unique_temp_dir("trap-chain");
+	let minimizer = printf_minimizer(&root.join("minimizer.toml"), None);
+	for command in [
+		"trap 'echo EXIT' EXIT ; echo start ; echo end",
+		"command trap 'echo EXIT' EXIT ; echo start ; echo end",
+		"builtin trap 'echo EXIT' EXIT ; echo start ; echo end",
+	] {
+		let (result, output) =
+			run_command_capture(command, None, Some(minimizer.clone()), CancelToken::default()).await;
+		assert_eq!(result.exit_code, Some(0), "{command}");
+		assert_eq!(output, "start\nend\nEXIT\n", "{command}");
+	}
+	let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Regression: a `&&` / `;` chain whose later pipeline stage is a compound

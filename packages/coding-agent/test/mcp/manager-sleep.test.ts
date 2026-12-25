@@ -4,6 +4,9 @@
  * sleepAll closes live transports without clearing configs or registered tools.
  * The next tool call must revive the server through the existing reconnect path
  * (or the sanctioned asleep-names fallback), spawning the stdio server again.
+ *
+ * Spawn counts are relative to the first connect: the MCP host probes a new
+ * stdio server's protocol era in a throwaway process, then caches the verdict.
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
@@ -73,7 +76,7 @@ describe("MCPManager.sleepAll", () => {
 		await toolsReady;
 		expect(result.errors.has("sleeper")).toBe(false);
 		expect(manager.getConnectionStatus("sleeper")).toBe("connected");
-		expect(countSpawns(spawnLog)).toBe(1);
+		const connectSpawns = countSpawns(spawnLog);
 
 		const toolsBefore = manager.getTools().filter(t => t.name.startsWith("mcp__sleeper_"));
 		expect(toolsBefore.length).toBeGreaterThan(0);
@@ -90,7 +93,7 @@ describe("MCPManager.sleepAll", () => {
 
 		// Deliberate sleep must not arm crash-storm reconnects (onClose detached).
 		await Bun.sleep(200);
-		expect(countSpawns(spawnLog)).toBe(1);
+		expect(countSpawns(spawnLog)).toBe(connectSpawns);
 	}, 20_000);
 
 	it("wakes on tool execute with exactly one respawn and no crash-storm", async () => {
@@ -98,8 +101,8 @@ describe("MCPManager.sleepAll", () => {
 		const config = stdioConfig();
 		const result = await manager.connectServers({ sleeper: config }, {});
 		expect(result.errors.has("sleeper")).toBe(false);
-		expect(countSpawns(spawnLog)).toBe(1);
 		await toolsReady;
+		const connectSpawns = countSpawns(spawnLog);
 
 		const tool = manager.getTools().find(t => t.name === `mcp__sleeper_${TOOL_NAME}`);
 		expect(tool).toBeDefined();
@@ -110,19 +113,19 @@ describe("MCPManager.sleepAll", () => {
 
 		// No auto-reconnect from the deliberate close.
 		await Bun.sleep(200);
-		expect(countSpawns(spawnLog)).toBe(1);
+		expect(countSpawns(spawnLog)).toBe(connectSpawns);
 
 		const executeResult = await tool!.execute("call-wake-1", {}, () => {}, {} as never);
 		expect(executeResult.details?.isError).toBeFalsy();
 		expect(executeResult.content[0]).toEqual({ type: "text", text: "pong" });
 
-		expect(countSpawns(spawnLog)).toBe(2);
+		expect(countSpawns(spawnLog)).toBe(connectSpawns + 1);
 		expect(manager.getConnectionStatus("sleeper")).toBe("connected");
 		expect(manager.sleeping).toBe(false);
 
 		// Still no storm after successful wake.
 		await Bun.sleep(200);
-		expect(countSpawns(spawnLog)).toBe(2);
+		expect(countSpawns(spawnLog)).toBe(connectSpawns + 1);
 	}, 30_000);
 
 	it("settles a pending connection, closes it, and is idempotent", async () => {

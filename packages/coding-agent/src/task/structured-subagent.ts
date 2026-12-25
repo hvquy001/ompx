@@ -32,13 +32,13 @@ import type { CustomTool } from "../extensibility/custom-tools/types";
 import type { Skill } from "../extensibility/skills";
 import { sessionLocalProtocolOptions } from "../internal-urls/context";
 import { registerArtifactsDir } from "../internal-urls/registry-helpers";
-import { MCPManager } from "../mcp/manager";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
 import planModeSubagentPrompt from "../prompts/system/plan-mode-subagent.md" with { type: "text" };
 import subagentUserPromptTemplate from "../prompts/system/subagent-user-prompt.md" with { type: "text" };
 import incompleteContextPrompt from "../prompts/task/jev/context-incomplete.md" with { type: "text" };
 import isolationRecoveryHintTemplate from "../prompts/tools/isolation-recovery-hint.md" with { type: "text" };
 import salvagedChildHintTemplate from "../prompts/tools/salvaged-child-hint.md" with { type: "text" };
+import { AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { AgentRegistry, MAIN_AGENT_ID } from "../registry/agent-registry";
 import { journalCompletion } from "../session/model-usage-journal";
 import { AUTO_THINKING, type TaskEffort } from "../thinking/levels";
@@ -72,6 +72,7 @@ import {
 	runIsolatedSubprocess,
 } from "./isolation-runner";
 import { AgentOutputManager } from "./output-manager";
+import type { PromptCacheFanoutMember } from "./prompt-cache-fanout";
 import { ovnfsWorkspace } from "./ovnfs";
 import type { ReviewGateConfig } from "./review-gate";
 import { runReviewGate } from "./review-gate";
@@ -252,6 +253,8 @@ export interface EffectiveSubagentPolicy {
 	structured: boolean;
 	/** Present for a per-call `model`: every model the child sends to must stay approved by these grants. */
 	perCallModelGrants?: PerCallModelGrants;
+	/** The selector the user tagged this `m<N>` agent with; absent for every other agent. */
+	taggedModel?: string;
 	schema: StructuredSubagentSchemaResolution;
 	/** Resolved only for an explicit self-review request. */
 	reviewGate?: ReviewGateConfig;
@@ -263,6 +266,8 @@ export interface EffectiveSubagentPolicy {
 	enableIrc: boolean;
 	/** Caller `effort` hint to apply; dropped when the agent's level comes from the user's `^model:level` tag. */
 	effort?: TaskEffort;
+	/** The agent's level comes from the user's `^model:level` tag, which neither an `effort` hint nor the parent's effort lowers. */
+	userTaggedEffort?: boolean;
 }
 
 /** Settled child execution plus data needed by the frontends' own rendering. */
@@ -662,8 +667,9 @@ export async function resolveEffectiveSubagentPolicy(
 	const oauthAccountPools = Object.hasOwn(agentAccountPools, agentName) ? agentAccountPools[agentName] : undefined;
 	const perCallSelector: unknown = request.perCallModel;
 	const parentActiveModel = request.session.getActiveModel?.();
+	const userTagged = sessionAgents.includes(agent);
 	const userTaggedEffort =
-		sessionAgents.includes(agent) &&
+		userTagged &&
 		agent.thinkingLevel !== undefined &&
 		agent.thinkingLevel !== AUTO_THINKING &&
 		agent.model?.[0]?.endsWith(`:${agent.thinkingLevel}`) === true;
@@ -726,6 +732,7 @@ export async function resolveEffectiveSubagentPolicy(
 		parentActiveModelPattern,
 		modelOverrideFromUserConfig,
 		perCallModelGrants,
+		taggedModel: userTagged ? agent.model?.[0] : undefined,
 		structured,
 		schema,
 		reviewGate,
@@ -740,6 +747,7 @@ export async function resolveEffectiveSubagentPolicy(
 			!planMode &&
 			(request.enableIrc ?? (request.session.enableIrc !== false && isSessionIrcEnabled(request.session))),
 		effort: userTaggedEffort ? undefined : request.effort,
+		userTaggedEffort,
 	};
 }
 
@@ -842,6 +850,41 @@ function usesRestrictedResourceProfile(agent: AgentDefinition): boolean {
 	return agent.resourceProfile === "minimal" && agent.tools !== undefined;
 }
 
+/** The two holders of a temporary artifacts directory; each release runs once and resolves after any removal it caused. */
+interface TemporaryArtifactHolds {
+	/** The run's result, which advertises `agent://<id>` until it is delivered. */
+	releaseResult: () => Promise<void>;
+	/** The agent, whose transcript (`<id>.jsonl`) lives there for as long as it can be revived. */
+	releaseAgent: () => Promise<void>;
+}
+
+/**
+ * Remove a temporary lease only once both its result and its agent let go of it. A kept-alive agent parks
+ * after its result is delivered; deleting the directory with the result would leave the parked agent with a
+ * transcript path that no longer exists, so a later message could not revive it.
+ */
+function holdTemporaryArtifacts(lease: ArtifactLease): TemporaryArtifactHolds {
+	let holders = 2;
+	let removal: Promise<void> | undefined;
+	const holder = (): (() => Promise<void>) => {
+		let released = false;
+		return () => {
+			if (!released) {
+				released = true;
+				holders--;
+				if (holders === 0) {
+					removal = (async () => {
+						await fs.rm(lease.artifactsDir, { recursive: true, force: true });
+						lease.unregister?.();
+					})();
+				}
+			}
+			return removal ?? Promise.resolve();
+		};
+	};
+	return { releaseResult: holder(), releaseAgent: holder() };
+}
+
 /**
  * Agents are rediscovered on every spawn, but the session's skill list is
  * fixed at startup. Rediscover skills once when an agent autoloads a skill the
@@ -942,7 +985,14 @@ function buildExecutorOptions(
 			request.perCallModel !== undefined &&
 			policy.modelOverride?.length === 1 &&
 			policy.modelOverride[0] === request.perCallModel.trim(),
+		// An operator override, a per-call model or a spawn-hook reroute replaces the tag's selector and lifts the pin.
+		pinnedModel:
+			policy.taggedModel !== undefined &&
+			policy.perCallModelGrants === undefined &&
+			policy.modelOverride?.length === 1 &&
+			policy.modelOverride[0] === policy.taggedModel,
 		thinkingLevel: policy.effectiveAgent.thinkingLevel,
+		parentThinkingLevel: policy.userTaggedEffort ? undefined : session.getThinkingLevel?.(),
 		effort: policy.effort,
 		solutionSpace: request.solutionSpace?.trim() || undefined,
 		...(policy.schema.source === "none"
@@ -980,7 +1030,7 @@ function buildExecutorOptions(
 		inheritedSessionAgents: session.getSessionAgents?.(),
 		inheritedNamedSecrets: session.getNamedSecrets?.(),
 		inheritedSecretKeyDir: session.secretKeyDir,
-		mcpManager: allowsMCP ? (session.mcpManager ?? MCPManager.instance()) : undefined,
+		mcpManager: allowsMCP ? session.mcpManager : undefined,
 		mcpToolScope: session.mcpToolScope,
 		mcpServers: session.mcpServers,
 		enableMCP,
@@ -1180,6 +1230,8 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 		}
 	}
 	const lease = await leaseArtifacts(request.session, request.invocationKind);
+	const temporaryHolds = lease.temporary ? holdTemporaryArtifacts(lease) : undefined;
+	let agentId: string | undefined;
 	let changesApplied: boolean | null = null;
 	let mergeSummary = "";
 	let requiresRecoveryArtifacts = false;
@@ -1191,6 +1243,9 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 	// failure must carry the exit status and artifact the child produced.
 	let settled: SingleResult | undefined;
 	let retainSalvagedArtifact = false;
+	// Its first request writes the head it shares with siblings or waits for the one writing it; leaving
+	// releases siblings waiting on a head it was still writing.
+	let promptCacheMember: PromptCacheFanoutMember | undefined;
 	const onSubprocessResult =
 		request.invocationKind === "eval"
 			? (result: SingleResult) => request.session.recordEvalSubagentUsage?.(result.usage?.output ?? 0)
@@ -1200,6 +1255,7 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			...request.identity,
 			label: request.identity?.label ?? (request.invocationKind === "eval" ? "EvalAgent" : undefined),
 		});
+		agentId = id;
 		await refreshSkillsForAutoload(request.session, policy.agent);
 		const compactContext = request.session.getCompactContext?.();
 		const contextSnapshot = await writeParentContextSnapshot(
@@ -1224,6 +1280,11 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 		baseOptions.onCleanupDeferred = completion => {
 			deferredCleanup = completion;
 		};
+		promptCacheMember = request.session.promptCacheFanout?.join();
+		baseOptions.promptCacheMember = promptCacheMember;
+		// A kept-alive agent's lifecycle calls this when it finally releases the agent (or at once when it
+		// does not keep it), so its transcript outlives the delivered result for as long as it can be revived.
+		if (temporaryHolds) baseOptions.onRelease = temporaryHolds.releaseAgent;
 		baseOptions.planReference = await loadPlanReference(request, policy);
 		let latestProgress: AgentProgress | undefined;
 		const forwardImplementerProgress = baseOptions.onProgress;
@@ -1522,30 +1583,32 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			{ cause: error, result: settled },
 		);
 	} finally {
-		const shouldRetainArtifacts =
-			request.detached === true ||
-			retainSalvagedArtifact ||
-			(request.retainArtifacts && (completedSuccessfully || hasValidStructuredOutput)) ||
-			(policy.isIsolated && (!policy.applyChanges || changesApplied === false || requiresRecoveryArtifacts));
-		const shouldCleanup = lease.temporary && !shouldRetainArtifacts;
-		const cleanupArtifacts = async (): Promise<void> => {
-			await fs.rm(lease.artifactsDir, { recursive: true, force: true });
-			lease.unregister?.();
-		};
-		if (shouldCleanup) {
-			if (deferredCleanup) {
-				trackLateCleanup(deferredCleanup.then(cleanupArtifacts), {
-					resource: "artifacts",
-					artifactsDir: lease.artifactsDir,
-				});
-			} else {
-				await cleanupArtifacts();
+		promptCacheMember?.leave();
+		if (temporaryHolds) {
+			// Only an agent the lifecycle adopted still holds the lease; it releases it with the agent.
+			if (agentId === undefined || !AgentLifecycleManager.global().has(agentId)) {
+				await temporaryHolds.releaseAgent();
 			}
-		} else if (lease.temporary && request.onArtifactsRetained) {
-			// Retained rather than cleaned up now: the caller (e.g. an async
-			// job body) owns disposing it once the retained handle is no
-			// longer needed, instead of it leaking for the process lifetime.
-			request.onArtifactsRetained(cleanupArtifacts);
+			const shouldRetainArtifacts =
+				request.detached === true ||
+				retainSalvagedArtifact ||
+				(request.retainArtifacts && (completedSuccessfully || hasValidStructuredOutput)) ||
+				(policy.isIsolated && (!policy.applyChanges || changesApplied === false || requiresRecoveryArtifacts));
+			if (!shouldRetainArtifacts) {
+				if (deferredCleanup) {
+					trackLateCleanup(deferredCleanup.then(temporaryHolds.releaseResult), {
+						resource: "artifacts",
+						artifactsDir: lease.artifactsDir,
+					});
+				} else {
+					await temporaryHolds.releaseResult();
+				}
+			} else if (request.onArtifactsRetained) {
+				// Retained rather than cleaned up now: the caller (e.g. an async
+				// job body) owns disposing it once the retained handle is no
+				// longer needed, instead of it leaking for the process lifetime.
+				request.onArtifactsRetained(temporaryHolds.releaseResult);
+			}
 		}
 	}
 }

@@ -11,7 +11,6 @@ Recurring checks, monitoring, or iterative refinement that needs agent judgment 
 - `count`: total iterations including the immediate first one (1–100).
 
 Example:
-
 ```json
 {"prompt":"Re-check CI status and report only if anything failed or is still running.","interval":"10m","count":5}
 ```

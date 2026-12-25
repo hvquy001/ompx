@@ -30,6 +30,7 @@ import "./claude";
 import "./claude-plugins";
 import "./agents";
 import "./codex";
+import "./cursor";
 import "./opencode";
 import "./mcp-json";
 import "./omp-plugins";

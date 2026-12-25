@@ -91,14 +91,14 @@ describe("notification formatting", () => {
 			true,
 		);
 		expect(out).toBe(
-			"\x1b]99;i=complete-1:f=b21w:a=focus:u=1:t=Y29tcGxldGlvbg==:n=aW5mbw==:s=aW5mbw==:w=5000:d=0;Session\x1b\\" +
+			"\x1b]99;i=complete-1:f=T01QeA==:a=focus:u=1:t=Y29tcGxldGlvbg==:n=aW5mbw==:s=aW5mbw==:w=5000:d=0;Session\x1b\\" +
 				"\x1b]99;i=complete-1:p=body;Complete\x1b\\",
 		);
 	});
 
 	it("base64-encodes unsafe OSC 99 payload controls", () => {
 		expect(formatNotification({ title: "Line 1\nLine 2", id: "unsafe" }, "osc99", true)).toBe(
-			"\x1b]99;i=unsafe:f=b21w:e=1;TGluZSAxCkxpbmUgMg==\x1b\\",
+			"\x1b]99;i=unsafe:f=T01QeA==:e=1;TGluZSAxCkxpbmUgMg==\x1b\\",
 		);
 	});
 
@@ -290,7 +290,7 @@ describe("notifyTerminal", () => {
 		term.output.length = 0;
 		notifyTerminal({ title: "Session", body: "Complete", id: "n1" });
 		expect(term.driver.identity.richNotifications).toBe(true);
-		expect(term.output).toEqual(["\x1b]99;i=n1:f=b21w:d=0;Session\x1b\\\x1b]99;i=n1:p=body;Complete\x1b\\"]);
+		expect(term.output).toEqual(["\x1b]99;i=n1:f=T01QeA==:d=0;Session\x1b\\\x1b]99;i=n1:p=body;Complete\x1b\\"]);
 		await term.driver.stop();
 		expect(term.driver.identity.richNotifications).toBe(false);
 	});

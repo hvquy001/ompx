@@ -125,6 +125,7 @@ describe("SqliteAuthCredentialStore.open SQLITE_BUSY handling", () => {
 	// opens; every expected user table must exist after each open returns.
 	test("fresh database schema init is deterministic under parallel opens", async () => {
 		const expectedTables = [
+			"auth_broker_local_providers",
 			"auth_change_revision",
 			"auth_credential_block_mirror_guard",
 			"auth_credential_blocks",
@@ -253,7 +254,7 @@ db.close();`,
 			this: Database,
 			...args: Parameters<typeof realRun>
 		) {
-			if (args[0] === "PRAGMA journal_mode=WAL" && throws > 0) {
+			if (typeof args[0] === "string" && args[0].includes("PRAGMA journal_mode=WAL") && throws > 0) {
 				throws--;
 				throw makeBusyError("SQLITE_IOERR_FSTAT", 1802);
 			}

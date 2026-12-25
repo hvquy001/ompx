@@ -126,6 +126,7 @@ function createAgentSession(manager: AsyncJobManager): AgentSession {
 		getBranch: () => [] as SessionEntry[],
 		getBranchView: () => [] as SessionEntry[],
 		getEntries: () => [] as SessionEntry[],
+		getEntriesView: () => [] as SessionEntry[],
 		getSessionFile: () => undefined,
 		getCredentialPins: () => [],
 		getUsageStatistics: () => ({ cost: 0 }),

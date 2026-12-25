@@ -119,7 +119,12 @@ function isTailnetIPv4(address: string): boolean {
  * while the node is connected.
  */
 function activeTailnetAddress(): string | undefined {
-	const interfaces = os.networkInterfaces();
+	let interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>;
+	try {
+		interfaces = os.networkInterfaces();
+	} catch {
+		return undefined;
+	}
 	for (const name in interfaces) {
 		const addresses = interfaces[name];
 		if (!addresses) continue;

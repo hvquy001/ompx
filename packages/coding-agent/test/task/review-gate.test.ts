@@ -337,8 +337,9 @@ function createSession(overrides: Partial<Record<string, unknown>> = {}, cwd = "
 	} as unknown as ModelRegistry;
 
 	const settings = Settings.isolated({
-		"async.enabled": false,
 		"task.isolation.enabled": true,
+		// Brief assessment is a live Jev request whenever the host has a key.
+		"task.jevAssist": false,
 		...overrides,
 	} as Parameters<typeof Settings.isolated>[0]);
 

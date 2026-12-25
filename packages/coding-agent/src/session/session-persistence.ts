@@ -431,13 +431,11 @@ function truncateForPersistence(
 	// message `providerPayload` (`type: "anthropicCompaction"`) and under the
 	// preserveData slot, whose object carries no `type` marker of its own.
 	// Cursor server records are addressed by the SHA-256 of their bytes and carry
-	// signed reasoning, and Gemini native content replays its signed parts
-	// byte-for-byte, so both persist atomically too.
+	// signed reasoning, so they persist atomically too.
 	if (
 		typeof obj === "object" &&
 		obj !== null &&
-		(("type" in obj &&
-			(obj.type === "anthropicCompaction" || obj.type === "cursorHistory" || obj.type === "geminiNativeContent")) ||
+		(("type" in obj && (obj.type === "anthropicCompaction" || obj.type === "cursorHistory")) ||
 			(key === "anthropicCompaction" && "content" in obj && typeof obj.content === "string"))
 	) {
 		return obj;
@@ -693,7 +691,6 @@ function isAtomicPersistenceNode(obj: object, key?: string): boolean {
 		if (
 			typed.type === "anthropicCompaction" ||
 			typed.type === "cursorHistory" ||
-			typed.type === "geminiNativeContent" ||
 			(key === "anthropicCompaction" && "content" in typed && typeof typed.content === "string")
 		)
 			return true;

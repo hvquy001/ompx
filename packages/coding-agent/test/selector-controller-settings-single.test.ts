@@ -40,6 +40,7 @@ function usageSession(
 	return {
 		model: undefined,
 		getUsageReportingModelSelectors: () => [],
+		getSessionStats: () => ({ tokens: { cacheRead: 0, cacheWrite: 0, input: 0 } }),
 		fetchUsageReports,
 		settings: Settings.isolated(),
 		modelRegistry: {
@@ -86,6 +87,7 @@ const pickerSession = {
 		getAvailable: () => [],
 		getAll: () => [],
 		refreshIfStale: async () => false,
+		onCatalogLanded: () => () => {},
 	},
 };
 

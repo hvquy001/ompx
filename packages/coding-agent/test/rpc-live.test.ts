@@ -4,12 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { LiveSessionControllerOptions } from "@oh-my-pi/pi-coding-agent/live/controller";
-import {
-	RpcLiveBridge,
-	type RpcLiveEndpoints,
-	type RpcLiveMedia,
-	type RpcLiveSession,
-} from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-live";
+import { RpcLiveBridge, type RpcLiveSession } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-live";
 import type { RpcLiveFrame } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-types";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { readLines, removeWithRetries } from "@oh-my-pi/pi-utils";
@@ -39,31 +34,10 @@ class FakeLiveSession implements RpcLiveSession {
 	}
 }
 
-class FakeMedia implements RpcLiveMedia {
-	inputHandler: ((level: number) => void) | undefined;
-	outputHandler: ((level: number) => void) | undefined;
-	createOffer = async () => "offer";
-	acceptAnswer = async () => {};
-	waitForOpen = async () => {};
-	setMuted = async () => {};
-	onFailure = () => {};
-	close = async () => {};
-	onInputLevel(handler: (level: number) => void): void {
-		this.inputHandler = handler;
-	}
-	onOutputLevel(handler: (level: number) => void): void {
-		this.outputHandler = handler;
-	}
-}
-
 function harness(levelsIntervalMs = 40) {
-	const medias: FakeMedia[] = [];
 	const frames: RpcLiveFrame[] = [];
 	const sessions: FakeLiveSession[] = [];
-	const agentSession = {
-		settings: Settings.isolated({ "live.voice": "sol" }),
-		modelRegistry: { authStorage: {} },
-	} as unknown as AgentSession;
+	const agentSession = { settings: Settings.isolated({ "live.voice": "sol" }) } as unknown as AgentSession;
 	const bridge = new RpcLiveBridge(
 		agentSession,
 		frame => frames.push(frame),
@@ -73,17 +47,8 @@ function harness(levelsIntervalMs = 40) {
 			return fake;
 		},
 		levelsIntervalMs,
-		(): RpcLiveEndpoints => {
-			const media = new FakeMedia();
-			medias.push(media);
-			return {
-				media,
-				agent: { startDelegation() {}, onContext() {}, onDelegationEnd() {}, close: async () => {} },
-				identity: { sessionId: "s", username: "u", firstName: "u", cwd: "/" },
-			};
-		},
 	);
-	return { bridge, frames, sessions, medias };
+	return { bridge, frames, sessions };
 }
 
 async function startedBridge(levelsIntervalMs?: number) {
@@ -91,7 +56,7 @@ async function startedBridge(levelsIntervalMs?: number) {
 	const starting = h.bridge.start();
 	h.sessions[0]!.started.resolve();
 	await starting;
-	return { ...h, live: h.sessions[0]!, media: h.medias[0]! };
+	return { ...h, live: h.sessions[0]! };
 }
 
 describe("RpcLiveBridge", () => {
@@ -174,13 +139,11 @@ describe("RpcLiveBridge", () => {
 
 	test("levels are throttled: bursts coalesce and the latest value is delivered", async () => {
 		vi.useFakeTimers();
-		const { bridge, frames, media } = await startedBridge(40);
+		const { bridge, frames, live } = await startedBridge(40);
 		const levels = () => frames.filter(frame => frame.type === "live_levels");
-		media.inputHandler!(0.1);
-		media.inputHandler!(0.2);
-		media.outputHandler!(0.1);
-		media.inputHandler!(0.3);
-		media.outputHandler!(0.2);
+		live.options.callbacks.onLevels(0.1, 0);
+		live.options.callbacks.onLevels(0.2, 0.1);
+		live.options.callbacks.onLevels(0.3, 0.2);
 		expect(levels()).toEqual([{ type: "live_levels", input: 0.1, output: 0 }]);
 		vi.advanceTimersByTime(39);
 		expect(levels()).toHaveLength(1);
@@ -189,13 +152,11 @@ describe("RpcLiveBridge", () => {
 			{ type: "live_levels", input: 0.1, output: 0 },
 			{ type: "live_levels", input: 0.3, output: 0.2 },
 		]);
-		media.inputHandler!(0.5);
-		media.outputHandler!(0.5);
+		live.options.callbacks.onLevels(0.5, 0.5);
 		await bridge.stop();
 		// A pending value is flushed before live_end and nothing follows it.
 		expect(frames.slice(-2)).toEqual([{ type: "live_levels", input: 0.5, output: 0.5 }, { type: "live_end" }]);
-		media.inputHandler!(0.9);
-		media.outputHandler!(0.9);
+		live.options.callbacks.onLevels(0.9, 0.9);
 		vi.advanceTimersByTime(100);
 		expect(frames.at(-1)).toEqual({ type: "live_end" });
 	});
@@ -251,7 +212,8 @@ describe("live commands over RPC", () => {
 				type: "response",
 				command: "live_connect",
 				success: true,
-				data: { voice: "sol", sdpAnswer: "answer to v=0 offer" },
+				// No `live.voice`: the account's selected voice, so no voice is named.
+				data: { sdpAnswer: "answer to v=0 offer" },
 			});
 			expect(await command({ type: "live_stop" })).toMatchObject({ success: true });
 			seen.length = 0;
@@ -260,7 +222,7 @@ describe("live commands over RPC", () => {
 				type: "response",
 				command: "live_start",
 				success: true,
-				data: { voice: "sol" },
+				data: {},
 			});
 			expect(seen.filter(frame => String(frame.type).startsWith("live_"))).toEqual([
 				{ type: "live_phase", phase: "connecting" },
@@ -280,7 +242,6 @@ describe("live commands over RPC", () => {
 			expect(await child.exited).toBe(0);
 			expect(seen.at(-1)).toEqual({ type: "live_end" });
 			expect(await Bun.file(path.join(dir, "live-stopped.json")).json()).toEqual({
-				voice: "sol",
 				instructions: "Hey {{firstName}}",
 			});
 		} finally {

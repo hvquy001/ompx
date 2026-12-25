@@ -1,7 +1,7 @@
 import type { LoopSnapshot } from "../session/loop-manager";
 import { previewLine, TRUNCATE_LENGTHS } from "../utils/render-utils";
 import { readShellWord } from "../tools/shell-tokenize";
-import type { LoopConditionConfig } from "./view-model/status-line/loop";
+import type { LoopConditionConfig, LoopLimitRuntime as StatusLoopLimitRuntime } from "./view-model/status-line/loop";
 import { sanitizeStatusText } from "./view-model/chrome/shared";
 
 /** What happens to the session context before each repeated loop turn. */
@@ -137,7 +137,8 @@ export function parseLoopArgs(args: string): ParsedLoopArgs | string {
 	const trimmed = args.trim();
 	if (!trimmed) return { limit: { intervalMs: DEFAULT_LOOP_INTERVAL_MS } };
 
-	const parts = trimmed.split(/\s+/);
+	const matches = Array.from(trimmed.matchAll(/\S+/g));
+	const parts = matches.map(match => match[0]);
 	let index = 0;
 	let intervalMs: number | undefined;
 	let iterations: number | undefined;
@@ -171,7 +172,7 @@ export function parseLoopArgs(args: string): ParsedLoopArgs | string {
 		index = parsedInterval.nextIndex;
 	}
 
-	const rest = parts.slice(index).join(" ");
+	const rest = index < matches.length ? trimmed.slice(matches[index].index ?? trimmed.length) : "";
 	const conditionResult = takeLoopCondition(rest);
 	if (typeof conditionResult === "string") return conditionResult;
 	const prompt = conditionResult.rest.trim() || undefined;
@@ -359,17 +360,32 @@ export function describeLoopRuntime(runtime: LoopRuntime): string | undefined {
 }
 
 export type LoopLimitConfig = LoopConfig;
-export type LoopLimitRuntime = LoopRuntime;
+export type LoopLimitRuntime = StatusLoopLimitRuntime;
 export const createLoopLimitRuntime = createLoopRuntime;
-export const consumeLoopLimitIteration = consumeLoopIteration;
 export const describeLoopLimit = describeLoopConfig;
 export const describeLoopLimitRuntime = describeLoopRuntime;
 
-export function isLoopDurationExpired(): false {
-	return false;
+export function consumeLoopLimitIteration(limit: StatusLoopLimitRuntime | undefined, nowMs = Date.now()): boolean {
+	if (!limit) return true;
+	if (limit.kind === "iterations") {
+		if (limit.remaining <= 0) return false;
+		limit.remaining -= 1;
+		return true;
+	}
+	if (limit.kind === "duration") {
+		return nowMs < limit.deadlineMs;
+	}
+	return consumeLoopIteration(limit);
 }
 
-export function isLoopLimitExhausted(limit: LoopLimitRuntime | undefined): boolean {
+export function isLoopDurationExpired(limit?: StatusLoopLimitRuntime, nowMs = Date.now()): boolean {
+	return limit?.kind === "duration" ? nowMs >= limit.deadlineMs : false;
+}
+
+export function isLoopLimitExhausted(limit: StatusLoopLimitRuntime | undefined, nowMs = Date.now()): boolean {
+	if (!limit) return false;
+	if (limit.kind === "iterations") return limit.remaining <= 0;
+	if (limit.kind === "duration") return nowMs >= limit.deadlineMs;
 	return !hasLoopIterationRemaining(limit);
 }
 

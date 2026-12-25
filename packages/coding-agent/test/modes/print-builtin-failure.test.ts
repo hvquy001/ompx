@@ -20,7 +20,7 @@ function printSession(cwd: string, overrides: PrintSessionOverrides = {}) {
 		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForIdle: async () => {},
-		setTextOutputCommitted: () => {},
+		setTextOutput: () => {},
 		waitForAdvisorCatchup: async () => true,
 		prompt: async (text: string) => {
 			prompts.push(text);

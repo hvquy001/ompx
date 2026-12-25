@@ -6,7 +6,7 @@ import { paintNode, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { WorkflowHub } from "../../../../src/ui/overlays/pickers/workflow-hub";
 import type { WorkflowRunRecord } from "../../../../src/workflow/run-registry";
-import { keyFromRaw } from "./harness";
+import { keyFromRaw } from "../harness";
 
 function makeRun(overrides: Partial<WorkflowRunRecord> = {}): WorkflowRunRecord {
 	return {

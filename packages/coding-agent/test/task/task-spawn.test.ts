@@ -250,7 +250,10 @@ describe("task spawn routing", () => {
 			return makeResult(options.id ?? "?");
 		});
 
-		const { tool } = await setup({ "async.enabled": false, "task.batch": false, "task.maxRuntimeMs": 90_000 });
+		const { tool } = await setup(
+			{ "task.batch": false, "task.maxRuntimeMs": 90_000 },
+			{ asyncJobManager: undefined },
+		);
 
 		await tool.execute("tc-runtime-positive", {
 			agent: "task",
@@ -281,7 +284,7 @@ describe("task spawn routing", () => {
 
 		// Settings default: task.maxRuntimeMs = 0 (unlimited). The parent omitting
 		// max_runtime_seconds must not inherit "unlimited".
-		const { tool } = await setup({ "async.enabled": false, "task.batch": false });
+		const { tool } = await setup({ "task.batch": false }, { asyncJobManager: undefined });
 
 		for (const agent of ["task", "quick_task", "designer"]) {
 			await tool.execute(`tc-runtime-default-${agent}`, { agent, name: "Omitted", task: "Work." } as TaskParams);
@@ -641,6 +644,28 @@ describe("task spawn routing", () => {
 		}
 		expect(snapshot()).toMatchObject({ status: "completed", ...resolved });
 		expect(snapshot()?.advisor).toBe(expectedAdvisor);
+	});
+
+	it.each([
+		["streams the generated label into", "Trace the flaky retry", undefined, "Trace the flaky retry"],
+		["keeps a label that lands only at completion in", undefined, "Fix the cache key", "Fix the cache key"],
+	] as const)("%s detached job progress", async (_label, liveLabel, settledLabel, expectedLabel) => {
+		// Background spawns copy child progress into the job row field by field; the
+		// generated task label must survive that copy or job rows show the raw brief.
+		const run = mockProgressRun({ tokens: 1 }, { description: settledLabel });
+		const { spawn } = await setup();
+		const job = await spawn("Labelled");
+		try {
+			await run.ready();
+			expect(getJobProgress(job)?.description).toBeUndefined();
+			run.publish({ tokens: 2, description: liveLabel });
+			await pollUntil(() => getJobProgress(job)?.tokens === 2);
+			expect(getJobProgress(job)?.description).toBe(liveLabel);
+		} finally {
+			run.release();
+			await job.promise;
+		}
+		expect(getJobProgress(job)).toMatchObject({ status: "completed", description: expectedLabel });
 	});
 
 	it("forwards current-call fields and clears stale model metadata and fallback state from detached progress", async () => {

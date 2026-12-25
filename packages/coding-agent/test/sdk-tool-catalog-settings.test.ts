@@ -47,7 +47,7 @@ describe("tool catalog after a mid-session settings change", () => {
 	}
 
 	it("swaps task's parameter when task.steps flips", async () => {
-		const settings = Settings.isolated({ inlineToolDescriptors: "auto" });
+		const settings = Settings.isolated({ inlineToolDescriptors: "auto", "advisor.enabled": false });
 		const session = await start(settings);
 		expect(declaration(session, "task")).toMatch(/\btask: string\b/);
 
@@ -60,7 +60,7 @@ describe("tool catalog after a mid-session settings change", () => {
 	});
 
 	it("names bash's timeout ceiling when tools.maxTimeout changes", async () => {
-		const settings = Settings.isolated({ inlineToolDescriptors: "auto" });
+		const settings = Settings.isolated({ inlineToolDescriptors: "auto", "advisor.enabled": false });
 		const session = await start(settings);
 		expect(declaration(session, "bash")).not.toContain("configured tools.maxTimeout");
 
@@ -72,7 +72,7 @@ describe("tool catalog after a mid-session settings change", () => {
 
 	// Restricted sessions keep their roster and never reconcile tool gates, yet eval's schema still follows them.
 	it("drops a disabled eval runtime from a restricted session's catalog without changing its tools", async () => {
-		const settings = Settings.isolated({ inlineToolDescriptors: "auto" });
+		const settings = Settings.isolated({ inlineToolDescriptors: "auto", "advisor.enabled": false });
 		const session = await start(settings, { toolNames: ["eval"], restrictToolNames: true });
 		expect(declaration(session, "eval")).toContain('"js"');
 
@@ -93,13 +93,14 @@ describe("tool catalog after a mid-session settings change", () => {
 			settings => cfgToolsMaxTimeout.set(settings, 30),
 		],
 	])("keeps the prompt for %s", async (_label, model, options, change) => {
-		const settings = Settings.isolated({ inlineToolDescriptors: "auto" });
+		const settings = Settings.isolated({ inlineToolDescriptors: "auto", "advisor.enabled": false });
 		const session = await start(settings, { model, ...options });
-		const prompt = session.systemPrompt;
+		const prompt = [...session.systemPrompt];
 
 		change(settings);
 		await settle(session);
 
-		expect(session.systemPrompt).toBe(prompt);
+		// Every effective change proposes a re-render; what matters is that the bytes do not move.
+		expect(session.systemPrompt).toEqual(prompt);
 	});
 });

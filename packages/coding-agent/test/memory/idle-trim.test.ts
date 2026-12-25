@@ -4,7 +4,7 @@ import type { AgentRef } from "@oh-my-pi/pi-coding-agent/registry/agent-registry
 import { logger } from "@oh-my-pi/pi-utils";
 
 async function flushMicrotasks(): Promise<void> {
-	for (let i = 0; i < 10; i++) await Promise.resolve();
+	for (let i = 0; i < 30; i++) await Promise.resolve();
 }
 
 function createHarness(

@@ -11,10 +11,10 @@ import {
 	DEFAULT_ESSENTIAL_TOOL_NAMES,
 	filterInitialToolsForDiscoveryAll,
 	GithubTool,
+	GitlabTool,
 	IrcTool,
 	JobTool,
 	SecretsTool,
-	SshTool,
 	ContextNotesTool,
 	NewContextTool,
 	BrowserJevTool,
@@ -70,7 +70,7 @@ async function getToolMetadata(): Promise<Map<string, { loadMode?: string; summa
 	for (const tool of [
 		new AskTool({ ...toolSession, hasUI: true }),
 		new GithubTool(toolSession),
-		new SshTool(toolSession, [], new Map(), ""),
+		new GitlabTool(toolSession),
 		new JobTool(toolSession),
 		new IrcTool(toolSession),
 		// `kanban` only builds while the session owns a live board, so `createTools`
