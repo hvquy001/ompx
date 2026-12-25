@@ -260,6 +260,8 @@ export function createInputContext<C extends object = object, S extends object =
 		hasActiveOmfg: vi.fn(() => false),
 		handleOmfgEscape: vi.fn(() => true),
 		hasActiveCleanse: vi.fn(() => false),
+		hasActiveUsagePanel: vi.fn(() => false),
+		dismissUsagePanel: vi.fn(() => false),
 		handleCleanseEscape: vi.fn(() => true),
 		dismissCommandReport: vi.fn(() => false),
 		dismissDeferredCommandOutput: vi.fn(() => false),

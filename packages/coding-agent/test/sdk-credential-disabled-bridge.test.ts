@@ -46,10 +46,12 @@ const invalidGrantEvent = (provider: string) => ({
 	credentialId: expect.any(Number),
 });
 
+type ObservedCredentialDisabledEvent = CredentialDisabledEvent & { type: "credential_disabled" };
+
 /** Records `credential_disabled` events; `next()` resolves with the next event observed. */
 const makeRecordingExtension = () => {
-	const events: CredentialDisabledEvent[] = [];
-	const waiters: Array<(event: CredentialDisabledEvent) => void> = [];
+	const events: ObservedCredentialDisabledEvent[] = [];
+	const waiters: Array<(event: ObservedCredentialDisabledEvent) => void> = [];
 	const factory: ExtensionFactory = pi => {
 		pi.on("credential_disabled", event => {
 			const observed = { ...event };
@@ -57,9 +59,9 @@ const makeRecordingExtension = () => {
 			waiters.shift()?.(observed);
 		});
 	};
-	const next = (): Promise<CredentialDisabledEvent> => {
+	const next = (): Promise<ObservedCredentialDisabledEvent> => {
 		if (events.length > waiters.length) return Promise.resolve(events[waiters.length]!);
-		const { promise, resolve } = Promise.withResolvers<CredentialDisabledEvent>();
+		const { promise, resolve } = Promise.withResolvers<ObservedCredentialDisabledEvent>();
 		waiters.push(resolve);
 		return promise;
 	};
@@ -170,7 +172,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 
 				const observed = ext.next();
 				initializeRunnerForTest(session.extensionRunner);
-				expect(await observed).toEqual(invalidGrantEvent("anthropic"));
+				expect(await observed).toEqual({ type: "credential_disabled", ...invalidGrantEvent("anthropic") });
 				expect(embedder).toHaveLength(withEmbedder ? 1 : 0);
 			} finally {
 				await session.dispose();
@@ -210,7 +212,7 @@ describe("createAgentSession credential_disabled subscription", () => {
 			try {
 				const observed = ext.next();
 				initializeRunnerForTest(session.extensionRunner);
-				expect(await observed).toEqual(invalidGrantEvent("anthropic"));
+				expect(await observed).toEqual({ type: "credential_disabled", ...invalidGrantEvent("anthropic") });
 				expect(ext.events).toHaveLength(1);
 			} finally {
 				await session.dispose();

@@ -599,7 +599,10 @@ async fn endless_nul_input_is_not_kept() {
 	assert!(result.timed_out, "{result:?}");
 	let read = read1 - read0;
 	let grew = rss1.saturating_sub(rss0);
-	assert!(read >= 1 << 20, "the read did not run: {read} bytes read in 1 s");
+	// GitHub-hosted runners under full nextest load can dip below 1 MiB/s (~800
+	// KiB/s observed); 256 KiB/s still proves `read` ran actively while `grew <
+	// read / 4` catches NUL retention.
+	assert!(read >= 256 << 10, "the read did not run: {read} bytes read in 1 s");
 	assert!(grew < read / 4, "kept {grew} bytes of {read} read");
 }
 

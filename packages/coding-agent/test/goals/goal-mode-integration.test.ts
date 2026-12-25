@@ -254,8 +254,8 @@ describe("InteractiveMode goal mode integration", () => {
 		const waiter = await armInputWaiter();
 		const setupStarted = Promise.withResolvers<void>();
 		const continueSetup = Promise.withResolvers<void>();
-		const setActiveTools = session.setActiveToolsByNamePreservingMCPSelection.bind(session);
-		vi.spyOn(session, "setActiveToolsByNamePreservingMCPSelection").mockImplementationOnce(async names => {
+		const setActiveTools = session.setActiveToolsByName.bind(session);
+		vi.spyOn(session, "setActiveToolsByName").mockImplementationOnce(async names => {
 			setupStarted.resolve();
 			await continueSetup.promise;
 			await setActiveTools(names);

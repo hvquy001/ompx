@@ -8,7 +8,8 @@ import type {
 	ExtensionFactory,
 	ToolResultEvent,
 } from "@oh-my-pi/pi-coding-agent";
-import { contentToText } from "@oh-my-pi/pi-coding-agent";
+// Subpath import: the package barrel would put the whole tools and UI graph on the sdk import path.
+import { contentToText } from "@oh-my-pi/pi-coding-agent/session/session-history-format";
 import { logger } from "@oh-my-pi/pi-utils";
 import {
 	type ActiveContextAnalysis,

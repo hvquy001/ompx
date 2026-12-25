@@ -43,12 +43,17 @@ describe("settings search selection", () => {
 	it("clamps a row that a longer query drops to its previous index, not the first row", () => {
 		const term = mountSettingsWindow();
 		term.type("comp");
+		// OMPx's Duo settings follow `Omit Thinking summaries`, the last Model match upstream.
+		expect(selectedRow(term)).toContain("Duo Extended Context");
+		term.press("up");
+		term.press("up");
+		term.press("up");
 		expect(selectedRow(term)).toContain("Omit Thinking summaries");
 		// `Omit Thinking summaries` leaves the `compo` results; the released rule
-		// falls to its previous (last) index instead of restarting at the top.
+		// falls to its previous index (clamped to the end) instead of restarting at the top.
 		term.type("o");
-		expect(selectedRow(term)).toContain("Cache Bridge Compaction Tokens");
-		expect(highlightedTab(term)).toContain("Providers");
+		expect(selectedRow(term)).toContain("Duo Extended Context");
+		expect(highlightedTab(term)).toContain("Model");
 	});
 
 	it("keeps the selected row when deleting a character, while it still matches", () => {

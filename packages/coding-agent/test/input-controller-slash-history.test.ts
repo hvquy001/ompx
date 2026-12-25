@@ -8,7 +8,6 @@ import {
 	queueShorthandMarks,
 	splitQueuedMessages,
 } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/queue-input";
-import type { SecretEntry } from "@oh-my-pi/pi-coding-agent/secrets/obfuscator";
 import {
 	buildTuiBuiltinSlashCommands,
 	executeInlineBuiltinSlashCommand,
@@ -26,14 +25,12 @@ function makeCtx(isStreaming = false, messages: AgentMessage[] = [], session: ob
 		getSessionId: () => sessionManager.sessionId,
 		getCwd: () => "/test",
 	};
-	const registeredSecrets: SecretEntry[] = [];
 	const t = createInputContext({
 		ctx: { sessionManager, onInputCallback: onInput, handleMCPCommand: vi.fn(async () => {}) },
 		session: {
 			isStreaming,
 			messages,
 			prompt: vi.fn(async () => false),
-			registerRuntimeSecrets: (entries: SecretEntry[]) => registeredSecrets.push(...entries),
 			...session,
 		},
 	});
@@ -47,7 +44,7 @@ function makeCtx(isStreaming = false, messages: AgentMessage[] = [], session: ob
 	t.ctx.handleQueueCommand = message => controller.handleQueueCommand(message);
 	const submit = (text: string) => submitDraft(t.editor, text);
 	const texts = () => onInput.mock.calls.map(call => call[0].text);
-	return { ...t, controller, onInput, registeredSecrets, sessionManager, submit, texts };
+	return { ...t, controller, onInput, sessionManager, submit, texts };
 }
 
 function inlinePicker(t: { ctx: InteractiveModeContext; controller: InputController }) {
@@ -171,31 +168,12 @@ describe("input controller — slash command history (#3148)", () => {
 		expect(t.addToHistory.mock.calls.map(([text]) => text)).toEqual(["/hotkeys", "/mcp list"]);
 	});
 
-	it("stores /secrets add without retaining the plaintext or forwarding it to the model", async () => {
+	it("refuses an inline /secrets add value without retaining it or forwarding it to the model", async () => {
 		const t = makeCtx();
-		const rawValue = "super-secret-value-1234";
-		const set = vi.fn(async () => "API_TOKEN");
-		Object.assign(t.session, {
-			secretVault: {
-				list: () => [
-					{
-						name: "API_TOKEN",
-						mask: "su…1234",
-						length: rawValue.length,
-						source: "user",
-						createdAt: "2026-01-01T00:00:00.000Z",
-					},
-				],
-				set,
-				remove: async () => false,
-			},
-		});
 
-		await t.submit(`/secrets add API_TOKEN ${rawValue}`);
+		await t.submit("/secrets add API_TOKEN super-secret-value-1234");
 
-		expect(set).toHaveBeenCalledWith("API_TOKEN", rawValue, "user");
-		expect(t.registeredSecrets).toHaveLength(1);
-		expect(t.ctx.showStatus).toHaveBeenCalledWith("Stored API_TOKEN: su…1234");
+		expect(t.ctx.showWarning).toHaveBeenCalledWith(expect.stringContaining("hidden prompt"));
 		expect(t.addToHistory).not.toHaveBeenCalled();
 		expect(t.onInput).not.toHaveBeenCalled();
 		for (const fn of [t.session.steer, t.session.followUp, t.session.prompt]) expect(fn).not.toHaveBeenCalled();

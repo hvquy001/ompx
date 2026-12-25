@@ -130,6 +130,13 @@ function bodyRows(card: DefaultCard, theme: Theme, content: number): string[] {
 		if (child.kind === "text") {
 			const text = childProps.spans?.map(span => span.t).join("") ?? childProps.text ?? "";
 			rows.push(theme.fg("dim", text));
+		} else if (child.kind === "list") {
+			for (const item of child.children()) {
+				const itemProps = item.props() as { label?: ToolProps["title"]; detail?: string };
+				const labelText = itemProps.label !== undefined ? styledText(theme, itemProps.label) : "";
+				const detailText = itemProps.detail ? ` ${theme.fg("dim", itemProps.detail)}` : "";
+				if (labelText || detailText) rows.push(`${labelText}${detailText}`);
+			}
 		}
 	}
 	flush();
@@ -158,11 +165,23 @@ function paintDefault(node: UiNode, cx: PaintContext): Block {
 	const props = toolProps(node);
 	const children = node.children();
 	const drawnPictures = resultPictures(node, cx);
+	const titleParts = [styledText(cx.theme, props.title)];
+	if (props.target !== undefined) {
+		const target = styledText(cx.theme, props.target);
+		if (target) titleParts.push(cx.theme.fg("muted", target));
+	}
+	if (props.meta && props.meta.length > 0) {
+		const meta = props.meta
+			.map(item => styledText(cx.theme, item))
+			.filter(Boolean)
+			.join(" ");
+		if (meta) titleParts.push(cx.theme.fg("dim", meta));
+	}
 	return defaultCard(
 		cx.theme,
 		{
 			glyph: statusGlyph(node, cx),
-			title: styledText(cx.theme, props.title),
+			title: titleParts.filter(Boolean).join(" "),
 			titleColor: props.tone === "info" ? "muted" : "accent",
 			tint: tint(props),
 			args: props.term?.args,

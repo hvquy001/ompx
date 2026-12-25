@@ -16,7 +16,8 @@ function createSession(cwd: string, settings: Settings): ToolSession {
 
 async function agentLines(session: ToolSession): Promise<(name: string) => string> {
 	const { description } = await TaskTool.create(session);
-	return name => description.split("\n").find(entry => entry.startsWith(`- \`${name}\``)) ?? "";
+	return name =>
+		description.split("\n").find(entry => entry === `### ${name}` || entry.startsWith(`### ${name} `)) ?? "";
 }
 
 describe("task description agent tool grants", () => {
@@ -42,7 +43,7 @@ describe("task description agent tool grants", () => {
 		expect(line("lookout")).not.toContain("yield");
 		expect(line("lookout")).not.toContain("bash");
 		// Unrestricted agents get the full toolset; no grant is advertised.
-		expect(line("task")).toStartWith("- `task`");
+		expect(line("task")).toStartWith("### task");
 		expect(line("task")).not.toContain("tools:");
 	});
 

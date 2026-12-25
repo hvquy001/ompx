@@ -1211,7 +1211,6 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 			},
 			(err, chunk) => {
 				if (!err) {
-					options?.onRawChunk?.(chunk);
 					enqueueChunk(chunk);
 				}
 			},

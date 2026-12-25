@@ -730,6 +730,9 @@ export class SessionStatusLine implements StatusLineModel {
 		const model = session.state.model ?? session.model;
 		const segments = this.#segments();
 		const stats = session.sessionManager.getUsageStatistics();
+		// The reply being streamed is not in the cumulative counters yet: overlay it so the tokens move live.
+		const streaming = session.isStreaming ? session.state.streamMessage : undefined;
+		const inFlight = streaming?.role === "assistant" ? streaming.usage : undefined;
 		const collab = this.#collab();
 		const autoCompact = this.#autoCompact();
 
@@ -785,10 +788,10 @@ export class SessionStatusLine implements StatusLineModel {
 			...(this.#focusedAgentId ? { focusedAgentId: this.#focusedAgentId } : {}),
 			...(getActiveProfile() ? { profile: getActiveProfile() } : {}),
 			usage: {
-				input: stats.input,
-				output: stats.output,
-				cacheRead: stats.cacheRead,
-				cacheWrite: stats.cacheWrite,
+				input: stats.input + (inFlight?.input ?? 0),
+				output: stats.output + (inFlight?.output ?? 0),
+				cacheRead: stats.cacheRead + (inFlight?.cacheRead ?? 0),
+				cacheWrite: stats.cacheWrite + (inFlight?.cacheWrite ?? 0),
 				agentCache: sessionManager.getAssistantCacheStatistics(),
 				orchestrationInput: stats.orchestrationInput,
 				orchestrationOutput: stats.orchestrationOutput,

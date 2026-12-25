@@ -227,6 +227,10 @@ describe("SDK per-model system prompt templates", () => {
 	});
 });
 
+// Per-model instructions render into the session block, which the fork splits off the stable core.
+const promptText = (session: { agent: { state: { systemPrompt: readonly string[] } } }) =>
+	session.agent.state.systemPrompt.join("\n");
+
 describe("SDK per-model instructions", () => {
 	const mini = getBundledModel("openai", "gpt-4o-mini");
 	const full = getBundledModel("openai", "gpt-4o");
@@ -241,11 +245,11 @@ describe("SDK per-model instructions", () => {
 		expect(resolveDelegationBias(full)).toBe(resolveDelegationBias(mini));
 		await writeInstruction();
 		const session = await start({ model: mini, settings: Settings.isolated({ includeModelInPrompt: false }) });
-		expect(session.agent.state.systemPrompt[0]).not.toContain("FOUR-O NOTE");
+		expect(promptText(session)).not.toContain("FOUR-O NOTE");
 		await session.setModel(full);
-		expect(session.agent.state.systemPrompt[0]).toContain("FOUR-O NOTE");
+		expect(promptText(session)).toContain("FOUR-O NOTE");
 		await session.setModel(mini);
-		expect(session.agent.state.systemPrompt[0]).not.toContain("FOUR-O NOTE");
+		expect(promptText(session)).not.toContain("FOUR-O NOTE");
 	});
 
 	it("keeps the primary model's instructions on a retry fallback hop", async () => {
@@ -287,12 +291,12 @@ describe("SDK per-model instructions", () => {
 
 		expect(session.model?.id).toBe(mini.id);
 		expect(session.retryFallbackPrimary()?.provider).toBe("anthropic");
-		expect(session.agent.state.systemPrompt[0]).toContain("PRIMARY NOTE");
+		expect(promptText(session)).toContain("PRIMARY NOTE");
 	});
 
 	it("reaches a task subagent running a matching model", async () => {
 		await writeInstruction();
 		const session = await start({ model: full, taskDepth: 1 });
-		expect(session.agent.state.systemPrompt[0]).toContain("FOUR-O NOTE");
+		expect(promptText(session)).toContain("FOUR-O NOTE");
 	});
 });

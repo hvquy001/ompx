@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { INFERENCE_APP_NAME } from "@oh-my-pi/pi-ai/providers/inference-headers";
 import type { FetchImpl } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import type { OpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { searchOpenRouterGrounded } from "@oh-my-pi/pi-coding-agent/web/search/providers/openrouter";
-import { APP_NAME, APP_URL } from "@oh-my-pi/pi-utils";
+import { APP_URL } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../../helpers/agent-session-setup";
 
 const KEY = "selected-openrouter-key";
@@ -64,7 +65,7 @@ describe("OpenRouter grounded search", () => {
 		expect(seen.url).toBe("https://openrouter-grounding.example.test/api/v1/chat/completions");
 		expect(seen.headers?.get("authorization")).toBe(`Bearer ${KEY}`);
 		expect(seen.headers?.get("HTTP-Referer")).toBe(APP_URL);
-		expect(seen.headers?.get("X-OpenRouter-Title")).toBe(APP_NAME);
+		expect(seen.headers?.get("X-OpenRouter-Title")).toBe(INFERENCE_APP_NAME);
 		expect(seen.headers?.has("X-OpenRouter-Cache")).toBe(false);
 		expect(seen.headers?.has("X-OpenRouter-Cache-TTL")).toBe(false);
 		expect(seen.body).toEqual({

@@ -8,10 +8,12 @@ type DumpFileHandler = (target: "file") => Promise<void>;
 function createController(transcript: string) {
 	const showStatus = vi.fn();
 	const showError = vi.fn();
+	const session = {
+		formatSessionAsText: () => transcript,
+	};
 	const ctx = {
-		session: {
-			formatSessionAsText: () => transcript,
-		},
+		session,
+		commandSession: () => session,
 		showStatus,
 		showError,
 	} as unknown as InteractiveModeContext;

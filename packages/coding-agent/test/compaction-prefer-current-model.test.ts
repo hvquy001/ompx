@@ -38,7 +38,12 @@ function withCompactionModel(base: Model, compactionModel: Model): Model {
 }
 
 function makeSettings(overrides: Record<string, unknown>, roles: Record<string, Model> = {}): Settings {
-	const settings = Settings.isolated({ "compaction.keepRecentTokens": 1, ...overrides });
+	const settings = Settings.isolated({
+		// ompx: `duo.mode: auto` would move a Fable session onto the Opus executor before compaction.
+		"duo.mode": "off",
+		"compaction.keepRecentTokens": 1,
+		...overrides,
+	});
 	for (const role in roles) settings.setModelRole(role, key(roles[role]));
 	return settings;
 }

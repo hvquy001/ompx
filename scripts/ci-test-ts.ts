@@ -684,7 +684,9 @@ async function runTestCommand(testCommand: TestCommand, junitPath: string, runs:
 	try {
 		for (let attempt = 1; ; attempt++) {
 			const home =
-				testCommand.cwd === codingAgentCwd ? await fs.mkdtemp(path.join(os.tmpdir(), "omppp-ci-home-")) : undefined;
+				testCommand.cwd === codingAgentCwd
+					? await fs.mkdtemp(path.join(os.homedir(), ".omppp-ci-home-"))
+					: undefined;
 			const proc = Bun.spawn(spawnArgv(testCommand, junitPath), {
 				cwd,
 				env: home ? { ...env, HOME: home } : env,
@@ -1200,7 +1202,7 @@ async function runTestCommandsInParallel(
 		junitPath: string,
 	): Promise<{ exitCode: number; output: string; timedOut: boolean }> {
 		const home =
-			testCommand.cwd === codingAgentCwd ? await fs.mkdtemp(path.join(os.tmpdir(), "omppp-ci-home-")) : undefined;
+			testCommand.cwd === codingAgentCwd ? await fs.mkdtemp(path.join(os.homedir(), ".omppp-ci-home-")) : undefined;
 		const proc = Bun.spawn(spawnArgv(testCommand, junitPath), {
 			cwd: path.join(repoRoot, testCommand.cwd),
 			env: home ? { ...env, HOME: home } : env,

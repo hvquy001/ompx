@@ -588,7 +588,7 @@ describe("persisted subagent revival", () => {
 		});
 		stubCreate();
 		await revivePersisted({ agent: "scout" });
-		expect(budget).toBe(100);
+		expect(budget).toBe(40);
 	});
 
 	it("restores the live account pool for the persisted agent name, so a revived agent stays restricted", async () => {

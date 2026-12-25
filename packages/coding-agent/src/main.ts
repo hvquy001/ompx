@@ -97,7 +97,6 @@ import {
 	type MarketplaceAutoUpdateOptions,
 } from "./extensibility/plugins/marketplace-auto-update";
 import type { MCPManager } from "./mcp";
-import { refreshActiveUsagePanelForSession } from "./modes/controllers/command-controller";
 import { cfgMcpAllowedServers } from "./mcp/settings";
 import type { InteractiveMode } from "./modes/interactive-mode";
 import { offerForeignConfigMigration, pendingForeignConfigMigration } from "./modes/foreign-config-migration";
@@ -762,9 +761,12 @@ async function runInteractiveMode(
 	}
 	// AuthStorage generation changes (local watcher, in-process /login, broker push) refresh the last-rendered /usage panel.
 	const unsubscribeUsageRefresh = session.modelRegistry.authStorage.credentials.onGeneration(() => {
-		void refreshActiveUsagePanelForSession(session).catch(error => {
-			logger.debug("usage panel refresh after auth generation change failed", { error: String(error) });
-		});
+		// Loaded on demand: the command controller's graph would put sdk and tools on the launch path.
+		void import("./modes/controllers/command-controller")
+			.then(({ refreshActiveUsagePanelForSession }) => refreshActiveUsagePanelForSession(session))
+			.catch(error => {
+				logger.debug("usage panel refresh after auth generation change failed", { error: String(error) });
+			});
 	});
 	postmortem.register(`usage-panel-refresh:${session.sessionId}`, () => {
 		unsubscribeUsageRefresh();

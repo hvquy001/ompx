@@ -43,7 +43,11 @@ describe("generate_image tool gating", () => {
 			...options,
 		});
 	const explicit = (toolNames: string[], customTools: CustomTool[]) =>
-		start({ settings: Settings.isolated({ "plan.enabled": false }), toolNames, customTools });
+		start({
+			settings: Settings.isolated({ "plan.enabled": false, "advisor.enabled": false }),
+			toolNames,
+			customTools,
+		});
 
 	it.each<{ lane: string; setting?: boolean; toolNames: string[]; active: boolean }>([
 		{ lane: "a whitelist omitting it", setting: undefined, toolNames: ["read"], active: false },

@@ -121,7 +121,7 @@ function makeControllerContext(over: { autoStart?: "off" | "view" | "control"; r
 				await state.transition;
 			},
 			sessionName: "controller-test",
-			model: { provider: "test-provider", id: "test-model" },
+			model: { provider: "test-provider", id: "test-model", identity: { class: "unknown" } },
 			promptCustomMessage: async (message: { content: unknown }) => {
 				state.prompts.push(String(message.content));
 				state.prompted.shift()?.();

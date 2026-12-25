@@ -9,7 +9,8 @@ const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");
 
 async function launch(args: string[]): Promise<{ exitCode: number; stderr: string }> {
 	using dir = TempDir.createSync("omp-preset-flag-");
-	return runBun([cliEntry, "--no-session", ...args], dir.path());
+	// Awaited so the temp cwd outlives the child process.
+	return await runBun([cliEntry, "--no-session", ...args], dir.path());
 }
 
 describe("--preset launch option", () => {

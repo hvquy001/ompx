@@ -172,7 +172,8 @@ describe("libkitty end-to-end", () => {
 					isError: false,
 					timestamp: 2,
 				};
-				mode.keybindings.setUserBindings({ "app.tools.toggleVisibility": "alt+o" });
+				// OMPx claims Alt+O for orchestrator mode; release it for the upstream chord.
+				mode.keybindings.setUserBindings({ "app.tools.toggleVisibility": "alt+o", "app.orchestrator.toggle": [] });
 				mode.renderSessionContext({
 					messages: [call, result, ...filler()],
 					models: {},

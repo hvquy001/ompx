@@ -250,7 +250,10 @@ describe("task spawn routing", () => {
 			return makeResult(options.id ?? "?");
 		});
 
-		const { tool } = await setup({ "async.enabled": false, "task.batch": false, "task.maxRuntimeMs": 90_000 });
+		const { tool } = await setup(
+			{ "task.batch": false, "task.maxRuntimeMs": 90_000 },
+			{ asyncJobManager: undefined },
+		);
 
 		await tool.execute("tc-runtime-positive", {
 			agent: "task",
@@ -281,7 +284,7 @@ describe("task spawn routing", () => {
 
 		// Settings default: task.maxRuntimeMs = 0 (unlimited). The parent omitting
 		// max_runtime_seconds must not inherit "unlimited".
-		const { tool } = await setup({ "async.enabled": false, "task.batch": false });
+		const { tool } = await setup({ "task.batch": false }, { asyncJobManager: undefined });
 
 		for (const agent of ["task", "quick_task", "designer"]) {
 			await tool.execute(`tc-runtime-default-${agent}`, { agent, name: "Omitted", task: "Work." } as TaskParams);

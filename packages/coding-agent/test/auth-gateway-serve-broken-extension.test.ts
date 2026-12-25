@@ -45,6 +45,8 @@ async function withGateway(
 		refresh: "acme-refresh",
 		expires: Date.now() + 3_600_000,
 	});
+	// OMPx refuses to serve an empty catalog, so a built-in provider needs a login besides the extension one.
+	await storage.credentials.set("anthropic", { type: "api_key", key: "test-key" });
 	const broker = startAuthBroker({ storage, bind: "127.0.0.1:0", bearerTokens: [BEARER], disableRefresher: true });
 	const env = isolatedCliEnv(
 		home,

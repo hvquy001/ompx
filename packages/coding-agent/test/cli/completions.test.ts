@@ -160,9 +160,9 @@ printf '%s\\n' "\${COMPREPLY[@]}"
 		await Bun.write(dir.join("~rel.ts"), "");
 		const script = `${completion}
 compopt() { :; }
-COMP_WORDS=(omp --trusted-extension "$1")
+COMP_WORDS=(ompx --trusted-extension "$1")
 COMP_CWORD=2
-_omp
+_ompx
 for candidate in "\${COMPREPLY[@]}"; do printf '%s\\n' "$candidate"; done
 `;
 		// Interactive mode initializes readline's tilde expansion inside `compgen -f`.
@@ -221,9 +221,9 @@ describe.skipIf(!hasZsh)("zsh action helper under _arguments' calling convention
 		expect(argv).not.toContain("__complete -n");
 	});
 
-	it("allows absolute and tilde-home prefixes in _omp_absolute_files", async () => {
+	it("allows absolute and tilde-home prefixes in _ompx_absolute_files", async () => {
 		const script = generateCompletion("zsh", spec);
-		const start = script.indexOf("_omp_absolute_files() {");
+		const start = script.indexOf("_ompx_absolute_files() {");
 		expect(start).toBeGreaterThanOrEqual(0);
 		const fn = script.slice(start, script.indexOf("\n}\n", start) + 3);
 
@@ -231,7 +231,7 @@ describe.skipIf(!hasZsh)("zsh action helper under _arguments' calling convention
 		const harness = `${fn}
 _files() { printf 'CALL:%s\\n' "$PREFIX"; }
 for PREFIX in "$@"; do
-	_omp_absolute_files
+	_ompx_absolute_files
 done
 `;
 		const prefixes = ["/abs/ext", "~", "~/ext", "~user/ext", "relative", "~rel.ts", ""];
@@ -321,22 +321,22 @@ it("live completions expose every launch flag and its dynamic values", async () 
 	}
 
 	for (const name of ["fork", "session"]) {
-		expect(bash).toContain(`--${name})\n\t\t\tCOMPREPLY=( $(compgen -W "$(command omp __complete sessions`);
+		expect(bash).toContain(`--${name})\n\t\t\tCOMPREPLY=( $(compgen -W "$(command ompx __complete sessions`);
 		const zshLine = zsh.split("\n").find(line => line.includes(`--${name}[`));
-		expect(zshLine).toContain(":session:_omp_call sessions");
+		expect(zshLine).toContain(":session:_ompx_call sessions");
 		const fishLine = fish.split("\n").find(line => line.includes(`-l ${name} `));
 		expect(fishLine).toContain("-x");
-		expect(fishLine).toContain("command omp __complete sessions");
+		expect(fishLine).toContain("command ompx __complete sessions");
 	}
 
-	expect(bash).toContain("--plugin-dir)\n\t\t\t_omp_path -d; return 0");
+	expect(bash).toContain("--plugin-dir)\n\t\t\t_ompx_path -d; return 0");
 	const zshDir = zsh.split("\n").find(line => line.includes("--plugin-dir["));
 	expect(zshDir).toContain(":dir:_files -/");
 	const fishDir = fish.split("\n").find(line => line.includes("-l plugin-dir "));
 	expect(fishDir).toContain("__fish_complete_directories");
-	expect(bash).toContain("--trusted-extension)\n\t\t\t_omp_path -f absolute; return 0");
+	expect(bash).toContain("--trusted-extension)\n\t\t\t_ompx_path -f absolute; return 0");
 	const zshTrusted = zsh.split("\n").find(line => line.includes("--trusted-extension["));
-	expect(zshTrusted).toContain(":file:_omp_absolute_files");
+	expect(zshTrusted).toContain(":file:_ompx_absolute_files");
 	const fishTrusted = fish.split("\n").find(line => line.includes("-l trusted-extension "));
 	expect(fishTrusted).toContain("-r -f -a");
 	expect(fishTrusted).toContain("__fish_complete_path");

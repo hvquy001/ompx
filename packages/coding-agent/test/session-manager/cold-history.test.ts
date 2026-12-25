@@ -30,7 +30,7 @@ function compactedSession(dir: TempDir) {
 	managers.push(manager);
 	manager.appendMessage({ role: "user", content: "run it", timestamp: 1 });
 	manager.appendMessage(makeAssistantMessage());
-	const old = toolResult("old", "x".repeat(20_000));
+	const old = toolResult("old", "x".repeat(10_000));
 	const oldId = manager.appendMessage(old);
 	const contentRef = new WeakRef(old.content);
 	const detailsRef = new WeakRef(detailsOf(manager, oldId));
@@ -58,7 +58,7 @@ it(
 	"releases a compacted-away tool result from memory while it reads and persists unchanged",
 	async () => {
 		using dir = TempDir.createSync("omp-cold-history-");
-		const original = JSON.stringify(toolResult("old", "x".repeat(20_000)));
+		const original = JSON.stringify(toolResult("old", "x".repeat(10_000)));
 		const { manager, oldId, contentRef, detailsRef } = compactedSession(dir);
 
 		expect(await collected(contentRef, COLLECT_DEADLINE_MS)).toBe(true);

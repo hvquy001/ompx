@@ -65,6 +65,8 @@ test("a pty bash call over ACP runs without a terminal and returns its output", 
 		models: [{ id: "loopback-model", reasoning: false }],
 	};
 	await Bun.write(path.join(home, ".omp", "agent", "models.yml"), JSON.stringify({ providers: { loopback } }));
+	// OMPx bundles providers that need no credential, so the default pick is not the loopback model.
+	await Bun.write(path.join(home, ".omp", "agent", "config.yml"), "modelRoles:\n  default: loopback/loopback-model\n");
 	const proc = Bun.spawn([process.execPath, cliEntry, "acp"], {
 		cwd: temp.path(),
 		env: {

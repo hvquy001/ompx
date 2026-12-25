@@ -110,6 +110,7 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		if (env) process.env.PI_CACHE_RETENTION = env;
 		try {
 			vi.useFakeTimers();
+			cfgProvidersCacheWarming.override(settings, "idle");
 			session.agent.setModel(converseModel);
 			cfgProvidersCacheRetention.override(settings, retention);
 
@@ -132,6 +133,7 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 
 	it("disabling cache warming cancels the live timer through the settings override", async () => {
 		vi.useFakeTimers();
+		cfgProvidersCacheWarming.override(settings, "idle");
 		warmer.start({ model, context: { messages: [] }, options: { cacheRetention: "short" } }, () => undefined);
 		session.setCacheWarmingMode("off");
 		expect(warmer.status).toMatchObject({ state: "inactive", reason: "cache warming disabled" });
@@ -142,7 +144,9 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 
 	it("emits the persisted cache-warm usage so event consumers can reconcile session costs", async () => {
 		vi.useFakeTimers();
+		cfgProvidersCacheWarming.override(settings, "idle");
 		const events: AgentSessionEvent[] = [];
+
 		session.subscribe(event => events.push(event));
 		warmer.start({ model, context: { messages: [] }, options: { cacheRetention: "short" } }, () => undefined);
 		vi.advanceTimersByTime(1_000);

@@ -962,6 +962,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			authStorage.keys.setRuntime("anthropic", "fixture-chat-key");
 			const judgeId = "cached-startup-judge";
 			const settings = Settings.isolated({
+				// The fork enables the advisor by default, which needs the full catalog at startup.
+				"advisor.enabled": false,
 				"find.enabled": "auto",
 				modelRoles: cachedJudge ? { judge: `opencode-go/${judgeId}` } : {},
 			});
@@ -1051,7 +1053,8 @@ describe("createAgentSession deferred model pattern resolution", () => {
 			}),
 		);
 		const settings = Settings.isolated({
-			disabledProviders: selection === "disabled shadow" ? ["opencode-go"] : [],
+			// The fork's keyless `tnx` provider is otherwise a competing roster that widens every read.
+			disabledProviders: selection === "disabled shadow" ? ["tnx", "opencode-go"] : ["tnx"],
 			modelRoles: { default: `@startupTest, ${provider}/${aliasTarget}`, startupTest: selector },
 		});
 		if (literal || selection === "thinking") {

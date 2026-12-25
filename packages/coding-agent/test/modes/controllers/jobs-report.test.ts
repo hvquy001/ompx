@@ -11,6 +11,7 @@ const WIDTH = 60;
 async function renderFullJobs(running: AsyncJobSnapshotItem[]): Promise<string[]> {
 	let report: (() => JSXNode) | undefined;
 	const ctx = {
+		session: {},
 		shell: {
 			native: () => false,
 			size: () => ({ columns: WIDTH, rows: 200 }),

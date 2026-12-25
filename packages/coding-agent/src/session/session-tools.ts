@@ -1424,6 +1424,12 @@ export class SessionTools {
 	getActiveToolNames(): string[] {
 		return this.#host.agent.state.tools.map(t => t.name);
 	}
+
+	/** Orders tool names identically to {@link applyActiveToolsByName} (built-ins first, others sorted). */
+	orderToolNames(names: readonly string[]): string[] {
+		return presentationOrder(names, this.#builtInToolNames);
+	}
+
 	/** Enabled top-level and tool command names. */
 	getEnabledToolNames(): string[] {
 		// Union live mounts so commands mounted out-of-band (plugins writing
@@ -3527,6 +3533,7 @@ export class SessionTools {
 	#normalizeSelectableToolNames(toolNames: string[]): string[] {
 		const mountedNames = this.#toolCommands?.mountedNames;
 		const activeToolNames = new Set(this.getActiveToolNames());
+		const extensionRunner = this.#host.extensionRunner();
 		return normalizeToolNames(toolNames).filter(
 			name =>
 				this.#toolRegistry.has(name) &&
@@ -3534,7 +3541,9 @@ export class SessionTools {
 					this.#builtInToolNames.has(name) ||
 					this.#explicitlyRequestedToolNames.has(name) ||
 					activeToolNames.has(name) ||
-					mountedNames?.has(name) === true) &&
+					mountedNames?.has(name) === true ||
+					// An admitted extension tool may be enabled by its extension without being named.
+					extensionRunner?.getRegisteredTool(name) !== undefined) &&
 				(name !== "search_tool_bm25" ||
 					this.isToolDiscoveryEnabled() ||
 					this.#mcpDiscoveryEnabling ||
@@ -4144,7 +4153,17 @@ export class SessionTools {
 				: activateAll
 					? [...availableMcpToolNames]
 					: reconciledTools
-							.filter(tool => availableMcpToolNames.has(tool.name) && nextSelection.has(tool.name))
+							.filter(
+								tool =>
+									availableMcpToolNames.has(tool.name) &&
+									(nextSelection.has(tool.name) ||
+										// Without discovery a newly connected manager tool has no other
+										// way to be reached, even when the user disabled a sibling.
+										(!this.#mcpDiscoveryEnabled &&
+											options?.activateAll !== false &&
+											this.#mcpManagerToolNames.has(tool.name) &&
+											!previousMcpTools.has(tool.name))),
+							)
 							.map(tool => tool.name);
 			const nextActive = [
 				...new Set([...this.#getActiveNonMCPToolNames(), ...nextMCPToolNames, ...retainedActiveMcpToolNames]),

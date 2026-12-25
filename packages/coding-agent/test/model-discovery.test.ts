@@ -715,8 +715,8 @@ describe("ModelRegistry runtime discovery", () => {
 		}
 	});
 
-	test("Codex discovery aborts (keeps bundled models) when any account credential fails to refresh", async () => {
-		// A partial union would be cached as the authoritative catalog and hide the failed account's models.
+	test("Codex discovery skips an unresolvable account while keeping healthy accounts discovering", async () => {
+		// Fork behavior (f2f91c6f6d): one broken OAuth login warns and is skipped so healthy accounts still refresh.
 		authStorage.close();
 		authStorage = await AuthStorage.create(":memory:", {
 			refreshOAuthCredential: async (_provider, _credentialId, credential): Promise<OAuthCredentials> => {
@@ -728,13 +728,25 @@ describe("ModelRegistry runtime discovery", () => {
 			{ type: "oauth", access: "fresh-codex", refresh: "refresh-fresh", expires: Date.now() + 3_600_000 },
 			{ type: "oauth", access: "expired-codex", refresh: "refresh-expired", expires: Date.now() - 60_000 },
 		]);
-		const fetch = routes({ [`${CODEX_MODELS}*`]: { models: [] } });
+		const fetch = routes({
+			[`${CODEX_MODELS}*`]: {
+				models: [
+					{
+						slug: "gpt-6.1-sol",
+						display_name: "gpt-6.1-sol",
+						context_window: 272_000,
+						supported_in_api: true,
+						input_modalities: ["text"],
+					},
+				],
+			},
+		});
 		const registry = newRegistry(fetch);
 
 		await registry.refreshProvider("openai-codex", "online");
 
-		expect(fetch.to(CODEX_MODELS)).toEqual([]);
-		expect(providerIds(registry, "openai-codex").length).toBeGreaterThan(0);
+		expect(fetch.to(CODEX_MODELS)).toHaveLength(1);
+		expect(providerIds(registry, "openai-codex")).toContain("gpt-6.1-sol");
 	});
 
 	test("Codex discovery tags an account a credential source lends after discovery landed", async () => {

@@ -1490,6 +1490,7 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 			settings: Settings.isolated({ "compaction.enabled": false }),
 			modelRegistry: {} as never,
 			toolRegistry: new Map([[readTool.name, readTool]]),
+			builtInToolNames: [readTool.name],
 			mcpDiscoveryEnabled: true,
 			initialSelectedMCPToolNames: [mcpTool.name],
 			defaultSelectedMCPToolNames: [mcpTool.name],

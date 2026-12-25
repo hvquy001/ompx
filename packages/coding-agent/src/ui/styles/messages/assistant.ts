@@ -70,6 +70,7 @@ interface ProseTerm {
 
 interface SectionTerm {
 	spaceAfter?: boolean;
+	marker?: string;
 }
 
 interface ErrorTerm {
@@ -292,7 +293,17 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 				streamed(frame, propsOf<{ stream: boolean }>(body).stream === true);
 				rendered ||= frame.rows.length > 0;
 			}
+			// Omitted-display thinking has no body: its duration marker is all there is to show.
+			if (term.marker) {
+				rows.push(...paddedText(theme.fg("muted", term.marker), cx.width));
+				rendered = true;
+			}
 			if (term.spaceAfter) rows.push("");
+		} else if (child.kind === "row" && role === "omp.thinking.live") {
+			// The timed pulse of omitted-display thinking (only Tern and this case send a bare live row).
+			const pulseRow = cx.paint(child, cx.width).rows;
+			rows.push(...pulseRow);
+			rendered ||= pulseRow.length > 0;
 		} else if (role === "omp.thinking.extension") {
 			// Extension thinking renderers draw under their thinking block.
 			const extension = cx.paint(child, cx.width).rows;

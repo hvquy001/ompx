@@ -2664,6 +2664,23 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const workspaceTrees = new Map<string, { root: string; scan: Promise<WorkspaceTree> }>();
 	// Tree from a mid-session scan; supersedes the startup value handed to subagents.
 	let lateWorkspaceTree: WorkspaceTree | undefined;
+	// Started ahead of the session/workspace-root awaits below so the scan overlaps them.
+	if (
+		isBuiltinTaskPlanned(
+			{ settings, taskDepth: options.taskDepth, restrictToolNames: options.restrictToolNames },
+			options.toolNames,
+		)
+	) {
+		// TaskTool.create joins this scan only if its live cwd/extension scope
+		// still matches; the first request never sees a partial agent roster.
+		const taskAgents = logger.time("discoverTaskAgents", () =>
+			TaskTool.discoverAgents({
+				cwd: options.sessionManager?.getCwd() ?? cwd,
+				effectiveExtensionRoots: buildSessionExtensionRoots,
+			}),
+		);
+		taskAgents.catch(() => {});
+	}
 
 	const sessionManager =
 		options.sessionManager ??
@@ -2842,23 +2859,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						}),
 					);
 	customToolPathsPromise?.catch(() => {});
-	if (
-		isBuiltinTaskPlanned(
-			{ settings, taskDepth: options.taskDepth, restrictToolNames: options.restrictToolNames },
-			options.toolNames,
-		)
-	) {
-		// TaskTool.create joins this scan only if its live cwd/extension scope
-		// still matches; the first request never sees a partial agent roster.
-		const taskAgents = logger.time("discoverTaskAgents", () =>
-			TaskTool.discoverAgents({
-				cwd: options.sessionManager?.getCwd() ?? cwd,
-				effectiveExtensionRoots: buildSessionExtensionRoots,
-			}),
-		);
-		taskAgents.catch(() => {});
-	}
-
 	const providerSessionId = options.providerSessionId ?? sessionManager.getSessionId();
 	const taskPromptCacheKey = options.taskPromptCacheKey ?? sessionManager.getHeader()?.taskPromptCacheKey;
 	if (taskPromptCacheKey !== undefined) await sessionManager.setTaskPromptCacheKey(taskPromptCacheKey);

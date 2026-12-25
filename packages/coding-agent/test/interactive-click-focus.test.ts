@@ -20,6 +20,9 @@ import { cfgTuiMouse } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal, type ModeTerminal, transcriptText } from "./helpers/mode-terminal";
 
+// OMPx binds Alt+O to orchestrator mode, so link hints default to Alt+Shift+O (kitty CSI u).
+const HINT_KEY = "\x1b[111;4u";
+
 describe("inline click-to-focus geometry", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
@@ -264,9 +267,9 @@ describe("inline click-to-focus geometry", () => {
 	const chat = () => transcriptText(mode.shell);
 
 	async function openLateLinkBrowser() {
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(() => tagDrawnOver("the late link"));
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(browsing);
 	}
 
@@ -551,7 +554,7 @@ describe("inline click-to-focus geometry", () => {
 		expect(screenHas("the early link")).toBe(false);
 
 		const resets = vi.spyOn(mode.shell.host!, "replayHistory");
-		const hintKey = "\x1bo";
+		const hintKey = HINT_KEY;
 		// The hint key opens the browser, at the bottom, every link tagged.
 		term.feed(hintKey);
 		await term.waitFor(browsing);
@@ -580,7 +583,7 @@ describe("inline click-to-focus geometry", () => {
 
 		// Nothing in the transcript draws a link: the status says so and nothing opens.
 		await showReply("Nothing to pick in this reply.", "Nothing to pick");
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(() => statuses.includes("No extension links in the transcript"));
 		expect(statuses).toContain("No extension links in the transcript");
 		expect(mode.shell.overlays.open()).toBe(false);
@@ -590,7 +593,7 @@ describe("inline click-to-focus geometry", () => {
 		await mode.renderInitialMessages();
 		await term.waitFor(() => screenHas("Filler paragraph 39."));
 		expect(screenHas("the early link")).toBe(false);
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(browsing);
 	});
 
@@ -610,14 +613,14 @@ describe("inline click-to-focus geometry", () => {
 		await term.waitFor(() => screenHas("Filler paragraph 19."));
 
 		// No reply draws a link yet: the hint key says so and opens nothing.
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(() => statuses.includes("No extension links in the transcript"));
 		expect(mode.shell.overlays.open()).toBe(false);
 
 		// The extension redraws the early reply, now with a link (in scrollback): the key finds it.
 		linked = true;
 		session.extensionRunner!.getUIContext().rerenderMessage(1);
-		term.feed("\x1bo");
+		term.feed(HINT_KEY);
 		await term.waitFor(browsing);
 		expect(statuses.filter(status => status === "No extension links in the transcript")).toHaveLength(1);
 	});

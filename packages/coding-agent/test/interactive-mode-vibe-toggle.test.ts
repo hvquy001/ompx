@@ -71,7 +71,11 @@ describe("InteractiveMode vibe mode toggle", () => {
 				return streamFn(...args);
 			},
 		},
-		session: () => toolConfig(["read", "todo"]),
+		session: () => ({
+			...toolConfig(["read", "todo"]),
+			// OMPx's completion audit would add a follow-up provider call after each stop.
+			settings: Settings.isolated({ "autonomy.stopGate": false }),
+		}),
 	});
 
 	beforeEach(() => {

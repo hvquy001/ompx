@@ -56,6 +56,9 @@ it("deduplicates compacted history without rescanning it on new messages", async
 	expect(reads).toBe(0);
 
 	sessionManager.appendCompaction("summary", undefined, kept.id, 100);
+	// Compaction archives the cold prefix and rewrites the file; serialization is not a rescan.
+	await sessionManager.flush();
+	reads = 0;
 	const after = await persist(user("after compaction", 4000));
 	expect(reads).toBe(0);
 	expect(after.at(-1)?.message.timestamp).toBe(4000);

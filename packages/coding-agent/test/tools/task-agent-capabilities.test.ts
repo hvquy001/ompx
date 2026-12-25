@@ -85,7 +85,7 @@ describe("explicit task agent precedence", () => {
 		const tool = await TaskTool.create({
 			cwd: "/tmp",
 			hasUI: false,
-			settings: Settings.isolated({ "async.enabled": true, "task.jevAssist": true }),
+			settings: Settings.isolated({ "task.jevAssist": true }),
 			getSessionFile: () => null,
 			getSessionSpawns: () => "*",
 		} as unknown as ToolSession);

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { CreateAgentSessionOptions } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -13,8 +14,11 @@ describe("inline tool descriptors across model switches", () => {
 	const glm = getBundledModel("opencode-go", "glm-5.3-flash");
 	const kit = new LeanSessionKit("pi-inline-descriptors-switch-", { keys: ["google", "opencode-go"] });
 	afterAll(() => kit[Symbol.asyncDispose]());
-	const start = (settings: Settings, options: Partial<CreateAgentSessionOptions> = {}) =>
-		kit.start({ settings, model: gemini, toolNames: ["read"], ...options });
+	const start = (settings: Settings, options: Partial<CreateAgentSessionOptions> = {}) => {
+		// The fork enables the advisor by default; this suite covers descriptor pruning alone.
+		cfgAdvisorEnabled.set(settings, false);
+		return kit.start({ settings, model: gemini, toolNames: ["read"], ...options });
+	};
 
 	async function providerView(session: AgentSession) {
 		const context = await session.agent.buildSideRequestContext([]);

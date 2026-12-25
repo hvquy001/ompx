@@ -32,7 +32,6 @@ import type { CustomTool } from "../extensibility/custom-tools/types";
 import type { Skill } from "../extensibility/skills";
 import { sessionLocalProtocolOptions } from "../internal-urls/context";
 import { registerArtifactsDir } from "../internal-urls/registry-helpers";
-import { MCPManager } from "../mcp/manager";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
 import planModeSubagentPrompt from "../prompts/system/plan-mode-subagent.md" with { type: "text" };
 import subagentUserPromptTemplate from "../prompts/system/subagent-user-prompt.md" with { type: "text" };
@@ -1031,7 +1030,7 @@ function buildExecutorOptions(
 		inheritedSessionAgents: session.getSessionAgents?.(),
 		inheritedNamedSecrets: session.getNamedSecrets?.(),
 		inheritedSecretKeyDir: session.secretKeyDir,
-		mcpManager: allowsMCP ? (session.mcpManager ?? MCPManager.instance()) : undefined,
+		mcpManager: allowsMCP ? session.mcpManager : undefined,
 		mcpToolScope: session.mcpToolScope,
 		mcpServers: session.mcpServers,
 		enableMCP,

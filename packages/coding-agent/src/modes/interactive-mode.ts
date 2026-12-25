@@ -38,6 +38,7 @@ import {
 	formatNumber,
 	getActiveProfile,
 	getProjectDir,
+	isBunTestRuntime,
 	isEnoent,
 	listUnreadCrashArtifacts,
 	logger,
@@ -2679,6 +2680,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#frame.welcome.version.set(this.#version);
 		this.#syncHeaderExtras();
 		void Promise.resolve().then(() => {
+			if (isBunTestRuntime()) return;
 			try {
 				const latest = listUnreadCrashArtifacts()[0];
 				if (!latest) return;
@@ -5705,7 +5707,9 @@ export class InteractiveMode implements InteractiveModeContext {
 						objective: options.objective ?? "",
 						tokenBudget: options.tokenBudget,
 					});
-			await this.session.setActiveToolsByName(goalTools, { modeSwitch: !enabledTools.includes("goal") });
+			await this.session.setActiveToolsByNamePreservingMCPSelection(goalTools, {
+				modeSwitch: !enabledTools.includes("goal"),
+			});
 		} catch (error) {
 			this.#goalToolAddedByMode = ownedGoalTool;
 			// The journaled goal must not stay active without its tool, or every later entry is refused.
@@ -5732,7 +5736,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (!this.#goalToolAddedByMode) return;
 		const liveTools = this.session.getEnabledToolNames();
 		if (liveTools.includes("goal")) {
-			await this.session.setActiveToolsByName(liveTools.filter(name => name !== "goal"));
+			await this.session.setActiveToolsByNamePreservingMCPSelection(liveTools.filter(name => name !== "goal"));
 		}
 	}
 
@@ -7441,7 +7445,8 @@ export class InteractiveMode implements InteractiveModeContext {
 			clearInterval(this.#binaryUpdateInterval);
 			this.#binaryUpdateInterval = undefined;
 		}
-		settings.stopWatching();
+		// A mode can be stopped after the global settings were reset; there is no watcher left to stop then.
+		if (isSettingsInitialized()) settings.stopWatching();
 		this.#remoteConfigSync?.stop();
 		this.#remoteConfigSync = undefined;
 		this.#extensionUiController.clearExtensionTerminalInputListeners();

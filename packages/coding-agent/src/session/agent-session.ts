@@ -367,14 +367,14 @@ import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isAttachmentOnlyTitleInput, isLowSignalTitleInput } from "../tiny/text";
 import { shutdownTinyTitleClient } from "../tiny/title-client";
 import type { EffectiveToolDiscoveryMode } from "../tool-discovery/mode";
-import {
-	DUO_TOOL_NAMES,
-	type ImageAttachmentEntry,
-	type ToolCompactionRequest,
-	type ToolShakeRequest,
-	type ToolSession,
-	type ToolWaitingCompactionCheck,
+import type {
+	ImageAttachmentEntry,
+	ToolCompactionRequest,
+	ToolShakeRequest,
+	ToolSession,
+	ToolWaitingCompactionCheck,
 } from "../tools";
+import { DUO_TOOL_NAMES } from "../tools/registry";
 import { resolveApproval } from "../tools/approval";
 import { type AskToolDetails } from "../tools/details/ask";
 import { recoverAskHtml } from "../tools/ask";
@@ -1780,6 +1780,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #stallGuard = new StallGuard();
 	/** Set while an `awaitingAssignment` session has not started its first prompt; see {@link #startIrcWake}. */
 	#ircAwaitingAssignment = false;
+	/** Failure handler of each IRC record still owed a completed wake turn. */
+	readonly #ircWakeFailureHandlers = new WeakMap<AgentMessage, () => void | Promise<void>>();
 	/** The observation whose monitor is attached; at most one at a time. */
 	#openTurnObservation: TurnObservation | undefined;
 	/** Active {@link ownContinuations} holds: an executor monitor is driving this session's run. */
@@ -2468,13 +2470,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Wake a turn for incoming IRC — idle delivery and stranded-aside resume both route here. The
 	 *  records wait out the idle delivery window, whose close starts one turn for them and whatever
-	 *  else was delivered meanwhile ({@link #closeIdleDeliveryWindow}). A wake carrying `onWakeFailure`
-	 *  is tracked on its own turn, so it starts at once instead of joining the shared window. */
+	 *  else was delivered meanwhile ({@link #closeIdleDeliveryWindow}). `onWakeFailure` runs if the
+	 *  turn that carries these records fails. */
 	#wakeForIrc(records: AgentMessage[], onWakeFailure?: () => void | Promise<void>): void {
 		if (records.length === 0) return;
+		// Keyed by record: the handler follows it through the delivery window, parking and retries.
+		if (onWakeFailure) for (const record of records) this.#ircWakeFailureHandlers.set(record, onWakeFailure);
 		// Records that cannot start a turn now (queue drains paused, the assignment not yet prompted) route at once.
-		if (this.#queueDrainPauseDepth > 0 || this.#ircAwaitingAssignment || onWakeFailure) {
-			this.#startIrcWake(records, onWakeFailure);
+		if (this.#queueDrainPauseDepth > 0 || this.#ircAwaitingAssignment) {
+			this.#startIrcWake(records);
 			return;
 		}
 		this.#irc.queueIdleWake(records);
@@ -2584,7 +2588,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  stranded during it. Park follow-ups held by a user interrupt so the wake turn's loop does
 	 *  not consume them. Restore them afterwards; the interrupt still suppresses their auto-resume.
 	 *  Returns whether the wake dispatches: false when it parked or deferred the records instead. */
-	#startIrcWake(wakeRecords: AgentMessage[], onWakeFailure?: () => void | Promise<void>): boolean {
+	#startIrcWake(wakeRecords: AgentMessage[]): boolean {
 		if (this.#queueDrainPauseDepth > 0) {
 			this.#irc.queueAside(wakeRecords);
 			return false;
@@ -2637,7 +2641,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						this.#resumeStrandedIrcAsides();
 						return;
 					}
-					this.#startIrcWake(wakeRecords, onWakeFailure);
+					this.#startIrcWake(wakeRecords);
 				})
 				.catch(error => logger.warn("IRC wake after compaction failed", { error: String(error) }))
 				.finally(() => {
@@ -2678,10 +2682,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const messageCount = this.agent.state.messages.length;
 		const handleWakeFailure = async (error: unknown): Promise<void> => {
 			logger.error("IRC wake turn produced no completed response", { error: String(error) });
-			try {
-				await onWakeFailure?.();
-			} catch (callbackError) {
-				logger.warn("IRC wake-failure callback failed", { error: String(callbackError) });
+			for (const record of records) {
+				try {
+					await this.#ircWakeFailureHandlers.get(record)?.();
+				} catch (callbackError) {
+					logger.warn("IRC wake-failure callback failed", { error: String(callbackError) });
+				}
 			}
 		};
 		let turnError: unknown;
@@ -6430,6 +6436,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					message.display,
 					message.details,
 					message.attribution ?? "agent",
+					message.timestamp,
+					message.role === "custom" ? message.excludeFromContext : undefined,
+					this.#promptPreludes.get(message),
 				);
 				this.#prePersistedPromptMessages.add(message);
 				if (message.role === "custom") this.#stampLiveMessageEntryId(message, entryId);
@@ -10620,10 +10629,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Names of tools currently exposed at the top level. */
 	getActiveToolNames(): string[] {
 		const names = this.#tools.getActiveToolNames();
+		let added = false;
 		for (const name of this.#liveDuoToolNames()) {
-			if (!names.includes(name)) names.push(name);
+			if (!names.includes(name)) {
+				names.push(name);
+				added = true;
+			}
 		}
-		return names;
+		return added ? this.#tools.orderToolNames(names) : names;
 	}
 
 	/** Enabled top-level and discoverable tool names. */
@@ -10865,7 +10878,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#tools.setActiveToolsByName(toolNames);
 	}
 	/** Replaces a temporary mode surface without changing the saved MCP selection. */
-	setActiveToolsByNamePreservingMCPSelection(toolNames: string[]): Promise<void> {
+	setActiveToolsByNamePreservingMCPSelection(toolNames: string[], options?: { modeSwitch?: boolean }): Promise<void> {
+		if (options?.modeSwitch) this.#forceHeadEvent();
 		return this.#tools.setActiveToolsByNamePreservingMCPSelection(toolNames);
 	}
 
@@ -13753,7 +13767,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// registration) rebuild the prompt asynchronously. Let them commit first, or the first
 			// request carries the stale tools and system prompt and every later request mismatches
 			// it, breaking the Responses `previous_response_id` prefix chain after turn one.
-			await this.#tools.runToolRegistryMutation(async () => {}, setupAbort.signal);
+			await this.#tools
+				.runToolRegistryMutation(async () => {}, setupAbort.signal)
+				.catch(error => {
+					// An abort is a dropped prompt, not a failure: the generation check below hands it back.
+					if (!setupAbort.signal.aborted) throw error;
+				});
 
 			// Build messages array (session context, eager todo prelude, then active prompt message)
 			const messages: AgentMessage[] = [];
@@ -13995,12 +14014,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (planReferenceMessage) {
 				this.#planReferenceSent = true;
 			}
-			this.#prePersistPromptMessages(messages);
 			if (options?.prependMessages && (isUserTurn || isUserQueuedMessage(message))) {
 				for (const prelude of options.prependMessages) {
 					this.#promptPreludes.set(prelude, true);
 				}
 			}
+			this.#prePersistPromptMessages(messages);
 			try {
 				const run = this.#recovery.promptAgentWithIdleRetry(messages, agentPromptOptions, () => {
 					// `agent.prompt` claims streaming synchronously before its

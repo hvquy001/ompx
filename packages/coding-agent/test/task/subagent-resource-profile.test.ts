@@ -148,6 +148,9 @@ function createMcpManager(toolNames: string[]): MCPManager {
 			})),
 		// followMCPTools subscribes to manager changes; no reloads happen in these tests.
 		addToolsChangedListener: () => () => {},
+		openToolScope: () => true,
+		closeToolScope: () => [],
+		grantToolScope: () => {},
 	} as unknown as MCPManager;
 }
 
@@ -175,7 +178,6 @@ function createToolSession(
 	sessionFile: string | null = null,
 	mcpManager?: MCPManager,
 	settings = Settings.isolated({
-		"async.enabled": false,
 		"task.isolation.enabled": false,
 	}),
 ): ToolSession {
@@ -451,7 +453,8 @@ describe("subagent resource profile", () => {
 			mcpManager: createMcpManager(["mcp__server__default"]),
 		});
 
-		expect(capturedOptions?.toolNames).toEqual(["yield"]);
+		// Without an output schema there is no `yield` either; `[]` stays a restriction, unlike `undefined`.
+		expect(capturedOptions?.toolNames).toEqual([]);
 		expect(capturedOptions?.minimalExtensionRuntime).toBe(true);
 		expect(capturedOptions?.mcpManager).toBeDefined();
 		expect(capturedOptions?.mcpTools).toBeUndefined();
@@ -636,7 +639,6 @@ describe("subagent resource profile", () => {
 			source: "bundled",
 		};
 		const settings = Settings.isolated({
-			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"caveman.enabled": false,
 			"rtk.enabled": true,
@@ -673,7 +675,6 @@ describe("subagent resource profile", () => {
 			source: "bundled",
 		};
 		const settings = Settings.isolated({
-			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"ponytail.enabled": false,
 			"rtk.enabled": true,
@@ -710,7 +711,6 @@ describe("subagent resource profile", () => {
 			source: "bundled",
 		};
 		const settings = Settings.isolated({
-			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"caveman.enabled": true,
 			"rtk.enabled": false,
@@ -965,7 +965,6 @@ describe("subagent resource profile", () => {
 
 		const session = createToolSession([], sessionFile);
 		session.settings = Settings.isolated({
-			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"irc.enabled": true,
 		});

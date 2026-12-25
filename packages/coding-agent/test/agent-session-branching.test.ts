@@ -27,7 +27,11 @@ describe("AgentSession branching", () => {
 		const sessionManager = inMemory
 			? undefined
 			: SessionManager.create(harness.cwd, path.join(harness.cwd, "sessions"));
-		const { session } = harness.create({ mock: { handler: { content: ["ok"] } }, sessionManager });
+		const { session } = harness.create({
+			mock: { handler: { content: ["ok"] } },
+			sessionManager,
+			settings: { "autonomy.stopGate": false },
+		});
 		await session.prompt("Say one", { images: [IMAGE] });
 		for (const text of ["Say two", "Say three"]) await session.prompt(text);
 		const userMessages = session.getUserMessagesForBranching();

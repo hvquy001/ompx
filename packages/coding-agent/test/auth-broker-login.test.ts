@@ -17,7 +17,7 @@ it.each([undefined, "54600"])("pins remote Anthropic login to the SSH forward (l
 		"-o",
 		"ExitOnForwardFailure=yes",
 		"user@broker",
-		`env ${BROKER_CALLBACK_PORT_ENV}=${port} omp auth-broker login anthropic`,
+		`env ${BROKER_CALLBACK_PORT_ENV}=${port} ompx auth-broker login anthropic`,
 	]);
 });
 
@@ -28,14 +28,14 @@ it("pins a fixed-port remote login to its SSH forward", () => {
 		"-o",
 		"ExitOnForwardFailure=yes",
 		"user@broker",
-		`env ${BROKER_CALLBACK_PORT_ENV}=1455 omp auth-broker login openai-codex`,
+		`env ${BROKER_CALLBACK_PORT_ENV}=1455 ompx auth-broker login openai-codex`,
 	]);
 });
 
 it("passes --no-extensions on to the remote login", async () => {
 	const flags = { provider: "openai-codex", via: "user@broker", dryRun: true, noExtensions: true };
 	const printed = await captureStdout(() => runAuthBrokerCommand({ action: "login", flags }));
-	expect(printed).toContain("omp auth-broker login openai-codex --no-extensions");
+	expect(printed).toContain("ompx auth-broker login openai-codex --no-extensions");
 });
 
 it("rejects a local extension file for a remote login", async () => {

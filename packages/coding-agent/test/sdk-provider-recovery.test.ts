@@ -84,7 +84,8 @@ describe("SDK provider-directed recovery", () => {
 			"compaction.autoContinue": true,
 			"compaction.methodOrder": ["soft"],
 			"compaction.keepRecentTokens": options.keepRecentTokens ?? 128,
-			...(options.staleArchive ? { "compaction.thresholdTokens": 24_000 } : {}),
+			// ompx: the recovery band must clear the fork's larger system prompt and always-on tools, or no frame fits.
+			...(options.staleArchive ? { "compaction.thresholdTokens": 64_000 } : {}),
 			"contextPromotion.enabled": true,
 			"retry.enabled": true,
 			"retry.fallbackOn": "any",

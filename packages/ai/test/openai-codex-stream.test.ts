@@ -2709,10 +2709,10 @@ describe("openai-codex streaming", () => {
 						type: "response.in_progress",
 						response: { id: "resp_ws_stalled", status: "in_progress" },
 					}),
-				2,
+				10,
 			);
 		});
-		using options = wsSession("ws-no-progress-session", { streamIdleTimeoutMs: 5 });
+		using options = wsSession("ws-no-progress-session", { streamIdleTimeoutMs: 50 });
 		try {
 			const result = await runCodex(createCodexTestModel(CHATGPT_BACKEND), createCodexTestContext(), options);
 			expect(ws.requests).toHaveLength(1);

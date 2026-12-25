@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "bun:test";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { CommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/command-controller";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { compactionLabel } from "@oh-my-pi/pi-coding-agent/session/compaction/labels";
 import { setCompactionPresentation } from "@oh-my-pi/pi-coding-agent/session/compaction/presentation";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
@@ -14,6 +15,12 @@ import { createInteractiveModeContext } from "../../helpers/interactive-mode-con
 import { useControllerEnv } from "../../helpers/ucodingagen14";
 
 useControllerEnv();
+
+/** Current text of the first working row shown; compaction labels are live getters (streamed token counts). */
+function shownLabel(ctx: InteractiveModeContext): string | undefined {
+	const label = vi.mocked(ctx.showWorking).mock.calls[0]?.[1]?.label;
+	return typeof label === "function" ? label() : label;
+}
 
 describe.each([false, true])("compaction scrollback pairing (collapseCompacted=%p)", collapseCompacted => {
 	async function initSettings() {
@@ -69,12 +76,8 @@ describe.each([false, true])("compaction scrollback pairing (collapseCompacted=%
 		const start = { type: "auto_compaction_start", action: "handoff", reason: "idle" } as const;
 		setCompactionPresentation(start, { method: "handoff", trigger: "cold-resume" });
 		await controller.handleEvent(start);
-		expect(ctx.showWorking).toHaveBeenCalledWith(
-			"compaction",
-			expect.objectContaining({
-				label: `${compactionLabel("handoff", "running", currentTheme().symbols, "cold-resume")}…`,
-			}),
-		);
+		expect(ctx.showWorking).toHaveBeenCalledWith("compaction", expect.anything());
+		expect(shownLabel(ctx)).toBe(`${compactionLabel("handoff", "running", currentTheme().symbols, "cold-resume")}…`);
 		await controller.handleEvent({
 			type: "auto_compaction_end",
 			action: "handoff",
@@ -99,10 +102,8 @@ describe.each([false, true])("compaction scrollback pairing (collapseCompacted=%
 			},
 		});
 		await new CommandController(ctx).executeCompaction();
-		expect(ctx.showWorking).toHaveBeenCalledWith(
-			"maintenance",
-			expect.objectContaining({ label: expect.stringMatching(/Compacting…$/) }),
-		);
+		expect(ctx.showWorking).toHaveBeenCalledWith("maintenance", expect.anything());
+		expect(shownLabel(ctx)).toMatch(/Compacting…$/);
 		expect(ctx.working).toBeUndefined();
 		expect(ctx.rebuildChatFromMessages).toHaveBeenCalledTimes(1);
 	});

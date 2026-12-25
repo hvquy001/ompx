@@ -282,6 +282,8 @@ export interface AgentViewState {
 	readonly thinkingLevel?: Effort;
 	/** Full message list, including custom message types. */
 	readonly messages: AgentMessage[];
+	/** Partial message currently streaming, when exposed by the session view. */
+	readonly streamMessage?: AgentMessage | null;
 }
 
 /** Live `tool_execution_update` event replayed when the TUI attaches mid-tool. */

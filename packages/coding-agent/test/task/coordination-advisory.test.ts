@@ -21,7 +21,7 @@ describe("subagent COOP irc guidance", () => {
 	it("restricts peer messages to blockers and documents the per-file edit lock when peers are present", () => {
 		const out = prompt.render(subagentSystemPromptTemplate, {
 			agent: "Base worker.",
-			ircPeers: "- `Sib` — task (sub, running)",
+			ircPeers: [{ id: "Sib", displayName: "task", kind: "sub", status: "running" }],
 			ircSelfId: "Self",
 		});
 		expect(out).toContain('NEVER send FYI, progress, or "editing <file>" announcements.');

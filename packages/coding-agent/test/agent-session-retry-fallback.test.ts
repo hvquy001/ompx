@@ -2094,8 +2094,14 @@ describe("AgentSession retry fallback", () => {
 		},
 		{
 			name: "an OpenRouter 402 'requires more credits'",
-			message: "402 This request requires more credits, or fewer max_tokens. You can only afford 5519.",
+			message: "402 This request requires more credits.",
 			fallsBack: true,
+		},
+		{
+			// A request-size problem, not a spent account: the provider layer retries it with fewer max_tokens.
+			name: "an OpenRouter 402 that states an affordable max_tokens",
+			message: "402 This request requires more credits, or fewer max_tokens. You can only afford 5519.",
+			fallsBack: false,
 		},
 		{
 			name: "the same billing body on a 400 bad request",

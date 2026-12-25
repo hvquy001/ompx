@@ -187,6 +187,12 @@ function messageKey(message: AgentMessage): string {
 	return `message:${message.role}:${message.timestamp}`;
 }
 
+/** A rebuild stamps the persisted `entryId` on some messages the live row drew without it; it is never drawn. */
+function withoutEntryId(message: AgentMessage): object {
+	const { entryId: _, ...drawn } = message as AgentMessage & { entryId?: string };
+	return drawn;
+}
+
 function assistantKey(message: AssistantMessage, offset: number | undefined): string {
 	return `assistant:${message.timestamp}:${offset ?? 0}`;
 }
@@ -602,7 +608,7 @@ export class TranscriptPresenter {
 				const entry = this.transcriptEntry(candidate);
 				return (
 					entry?.kind === "message" &&
-					Bun.deepEquals(entry.message, message, true) &&
+					Bun.deepEquals(withoutEntryId(entry.message), withoutEntryId(message), true) &&
 					((candidate as EntryTagged)[kMessageFace]?.matches?.(options) ?? true)
 				);
 			});

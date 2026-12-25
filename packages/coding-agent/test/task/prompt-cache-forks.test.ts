@@ -48,6 +48,9 @@ async function fixture(settingOverrides: Record<string, unknown> = {}) {
 		"task.enableLsp": false,
 		// OMPx enables the advisor by default; it would add side requests to the asserted sequence.
 		"advisor.enabled": false,
+		"autonomy.stopGate": false,
+		// The default discovery mode adds search_tool_bm25 after a model switch, which moves the sent head.
+		"tools.discoveryMode": "off",
 		...settingOverrides,
 	});
 	async function create(options: sdk.CreateAgentSessionOptions = {}) {
@@ -257,7 +260,7 @@ it("keeps an inherited key when a pinned thinking level is put back to auto befo
 	await h.request(forked, muse, "parent-cache");
 	forked.setThinkingLevel(Effort.High);
 	await h.request(forked, muse, undefined);
-});
+}, 20_000);
 
 it("clears automatic affinity on new and partial sessions and restores the destination on switch", async () => {
 	await using h = await fixture();

@@ -463,6 +463,12 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			}
 		}
 		const liveThought = live && tail !== undefined ? (hide ? tail : tailIndex) : -1;
+		// Omitted-display thinking streams no text: it is in flight while it is the reply's last block.
+		const lastContent = displayed.content.at(-1);
+		const omittedLive =
+			live && !hide && lastContent?.type === "thinking" && lastContent.thinking === ""
+				? displayed.content.length - 1
+				: -1;
 		const toggles = toggled();
 		const tokens = answer.usage.reasoningTokens ?? answer.usage.output;
 		const textRenderers = read(model.textRenderers) ?? [];
@@ -610,8 +616,9 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 			} else if (content.type === "thinking") {
 				const ordinal = thinkingIndex++;
 				const text = hide ? undefined : thinkingText(content, proseOnly);
-				if (!hide && !text) continue;
-				const thinkingLive = i === liveThought;
+				const omitted = !hide && content.thinking === "";
+				if (!hide && !text && !omitted) continue;
+				const thinkingLive = i === liveThought || i === omittedLive;
 				let clock = clocks.get(i);
 				if (thinkingLive) {
 					if (clock) clock.tokens = tokens || clock.tokens;
@@ -620,7 +627,21 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 					clock.end = untrack(now);
 				}
 				if (!text) {
-					if (native) {
+					if (omitted && thinkingLive && clock) {
+						out.set("thinking-status", { kind: "thinkingStatus", start: clock.start, tokens });
+					} else if (omitted && clock?.end !== undefined) {
+						// Only a phase watched live has a duration; a replayed block draws nothing.
+						out.set(`k${i}`, {
+							kind: "thinking",
+							text: "",
+							live: false,
+							stream: false,
+							collapsed: true,
+							tokens: clock.tokens,
+							took: clock.end - clock.start,
+							spaceAfter: lastVisible > i,
+						});
+					} else if (native) {
 						// Keep one live row across adjacent reasoning items without sending a body to Tern.
 						hiddenStart ??= clock?.start;
 						if (thinkingLive && hiddenStart !== undefined)
@@ -1059,7 +1080,13 @@ function ReplyPart(props: {
 					const took = thinking()?.took;
 					return took === undefined ? undefined : Math.max(0, Math.round(took));
 				}}
-				term={() => ({ spaceAfter: thinking()?.spaceAfter })}
+				term={() => {
+					const part = thinking();
+					return {
+						spaceAfter: part?.spaceAfter,
+						marker: part && !part.live && part.text === "" ? thoughtLabel(part) : undefined,
+					};
+				}}
 			>
 				{() =>
 					live() ? (

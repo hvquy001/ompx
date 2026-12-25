@@ -21,6 +21,7 @@ import {
 	cfgPrewalkEscalateTimeoutMs,
 	cfgPrewalkFrom,
 	cfgRetryBaseDelayMs,
+	cfgRetryRetriesBeforeFallback,
 	cfgRetryFallbackChains,
 	cfgRetryFallbackRevertPolicy,
 } from "@oh-my-pi/pi-coding-agent/session/settings";
@@ -324,6 +325,8 @@ describe("AgentSession auto-prewalk", () => {
 		});
 		cfgPrewalkAutoTarget.set(f.settings, `${targetSelector}:high`);
 		cfgRetryBaseDelayMs.override(f.settings, 5);
+		// Walk the chain on the first error; the same-model retry gate has its own tests.
+		cfgRetryRetriesBeforeFallback.override(f.settings, 0);
 		cfgRetryFallbackChains.override(f.settings, { [`${targetSelector}:high`]: [`${fallbackSelector}:high`] });
 		cfgRetryFallbackRevertPolicy.override(f.settings, "never");
 		mockSchedulerWaitWithClock();

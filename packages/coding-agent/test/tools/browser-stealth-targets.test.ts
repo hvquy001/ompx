@@ -96,13 +96,14 @@ const override = {
 
 /**
  * Runs the target-wide user-agent setup through its public entry point. An empty `stealthScripts` list
- * skips the page probe and the bootstrap, so only the per-target override path executes.
+ * with a settled `locale` skips the page probe and the bootstrap, so only the per-target override path executes.
  */
 async function configureTargets(browser: FakeBrowser): Promise<void> {
 	await applyStealthPatches(browser as unknown as Browser, {} as unknown as Page, {
 		browserSession: null,
 		override,
 		stealthScripts: [],
+		locale: null,
 	});
 }
 

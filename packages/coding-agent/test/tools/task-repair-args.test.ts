@@ -53,7 +53,7 @@ describe("task review findings and agents", () => {
 		const agents = loadBundledAgents();
 		const scout = agents.find(agent => agent.name === "scout")!;
 		expect(isReadOnlyAgent(scout)).toBe(true);
-		for (const name of ["task", "sonic", "reviewer"]) {
+		for (const name of ["task", "quick_task", "reviewer"]) {
 			expect(isReadOnlyAgent(agents.find(agent => agent.name === name)!)).toBe(false);
 		}
 		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait", "yield"] })).toBe(true);

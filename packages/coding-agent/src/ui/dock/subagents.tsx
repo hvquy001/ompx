@@ -19,7 +19,7 @@
  */
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
-import { sanitizeText } from "@oh-my-pi/pi-utils";
+import { formatNumber, sanitizeText } from "@oh-my-pi/pi-utils";
 import { toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type { ObservableSession } from "../../task/session-observer-registry";
 import { isWaitingOnOwnWork, labelEchoesHandle } from "../../task/task-details";
@@ -56,6 +56,8 @@ export interface SubagentEntry {
 		readonly advisor?: boolean;
 	};
 	readonly call?: SubagentCall;
+	/** Run totals (`7 tools · ↑12K ↓678 · 339.0 tok/s`), shown when the row has room. */
+	readonly stats?: string;
 	/** It runs, but only waits on its own agents or jobs ({@link isWaitingOnOwnWork}). */
 	readonly waiting?: boolean;
 }
@@ -144,6 +146,21 @@ function previewCall(session: ObservableSession): SubagentCall | undefined {
 	};
 }
 
+/** A running agent's totals so far; undefined before its first tool call or token. */
+function runStats(progress: ObservableSession["progress"]): string | undefined {
+	if (!progress) return undefined;
+	const { toolCount, inputTokens, outputTokens } = progress;
+	const parts: string[] = [];
+	if (toolCount > 0) parts.push(`${formatNumber(toolCount)} tools`);
+	if (inputTokens > 0 || outputTokens > 0) {
+		parts.push(`↑${formatNumber(inputTokens)} ↓${formatNumber(outputTokens)}`);
+		// Provider request time when known: tool execution would deflate the rate.
+		const seconds = (progress.modelMs ?? progress.durationMs) / 1000;
+		if (seconds > 0) parts.push(`${(outputTokens / seconds).toFixed(1)} tok/s`);
+	}
+	return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
 /** The HUD's entries: every active subagent in registry order (detached spawns and sync calls alike). */
 export function subagentEntries(sessions: readonly ObservableSession[], modelBadge = false): SubagentEntry[] {
 	const out: SubagentEntry[] = [];
@@ -158,6 +175,7 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 		const identity = progress?.resolvedModelIdentity ?? progress?.resolvedModel;
 		const agent = session.agent ?? progress?.agent;
 		const call = previewCall(session);
+		const stats = runStats(progress);
 		out.push({
 			id: session.id,
 			...(agent ? { agent } : {}),
@@ -173,6 +191,7 @@ export function subagentEntries(sessions: readonly ObservableSession[], modelBad
 					}
 				: {}),
 			...(call ? { call } : {}),
+			...(stats ? { stats } : {}),
 			...(isWaitingOnOwnWork(progress) ? { waiting: true } : {}),
 		});
 	}

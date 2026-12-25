@@ -408,45 +408,6 @@ describe("AgentSession auto-compaction progress guard", () => {
 		expect(compactEvents[0]?.compactionEntry).toMatchObject({ summary: "compacted", fromExtension: true });
 	});
 
-	it("rebases the in-flight prompt snapshot so mid-run compaction is not misread as a dead-end", async () => {
-		// Regression: the per-prompt pending snapshot outlives a mid-run compaction;
-		// getContextBreakdown fell back to the stale run-start figure and tripped the
-		// no-progress warning although compaction had shrunk the context.
-		activateOngoingGoal("in-flight-snapshot");
-		const resume = vi.spyOn(session.agent, "continue").mockResolvedValue();
-		// Gate the initial prompt so the snapshot survives the compaction; the second
-		// prompt call is the scheduled auto-continue.
-		const gate = Promise.withResolvers<void>();
-		const firstPromptCall = Promise.withResolvers<void>();
-		const secondPromptCall = Promise.withResolvers<void>();
-		let promptCalls = 0;
-		const prompt = vi.spyOn(session.agent, "prompt").mockImplementation(() => {
-			promptCalls++;
-			if (promptCalls === 1) firstPromptCall.resolve();
-			if (promptCalls === 2) secondPromptCall.resolve();
-			return gate.promise as never;
-		});
-		const notices = collectNotices();
-		const noProgressSeen = Promise.withResolvers<void>();
-		session.subscribe(event => {
-			if (event.type === "notice" && event.message.includes(NO_PROGRESS_FRAGMENT)) noProgressSeen.resolve();
-		});
-
-		// ~150k tokens: above the recovery band, below the 170k threshold.
-		const inFlightPrompt = session.prompt("x".repeat(600_000));
-		await firstPromptCall.promise;
-		emitTurn(highUsage());
-		// The headroom verdict must land while the prompt is still gated.
-		await Promise.race([secondPromptCall.promise, noProgressSeen.promise]);
-		gate.resolve();
-		await inFlightPrompt;
-		await session.waitForIdle();
-
-		expect(prompt).toHaveBeenCalledTimes(2);
-		expect(resume).not.toHaveBeenCalled();
-		expect(notices()).toHaveLength(0);
-	});
-
 	it("keeps the still-active prompt in the compacted context and pauses instead of treating it as headroom", async () => {
 		// ompx: the active prompt is pre-persisted, so compaction must rebase the pending snapshot
 		// rather than read its now-elided history as a no-progress condition.

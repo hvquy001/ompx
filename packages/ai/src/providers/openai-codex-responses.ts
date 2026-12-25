@@ -23,6 +23,7 @@ import {
 	readSseJson,
 	structuredCloneJSON,
 	USER_AGENT,
+	untilAborted,
 } from "@oh-my-pi/pi-utils";
 import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import * as AIError from "../error";
@@ -541,6 +542,8 @@ export type CodexWebSocketSessionState = {
 	backgroundReconnectAttempts: number;
 	nextReconnectAt?: number;
 	prewarmed: boolean;
+	/** Settles when the prewarm holding this session's socket is done; a turn waits for it instead of finding it busy. */
+	warming?: Promise<void>;
 	/** Current websocket turn-state token for chained metadata replay. */
 	turnState?: string;
 	stats: OpenAICodexWebSocketDebugStats;
@@ -2122,6 +2125,9 @@ async function openCodexWebSocketTransport(
 	recordWebSocketAppendState: boolean;
 }> {
 	const onSseEvent = codexRawEventObserver(options, model);
+	// This session's own prewarm may hold the socket: wait for it, so the turn chains onto the warmup
+	// rather than falling back to SSE.
+	if (websocketState.warming) await untilAborted(requestSetup.requestSignal, websocketState.warming);
 	let canAppendBeforeRequest = websocketState.canAppend === true;
 	let chainedBody = buildCodexChainedRequestBody(requestContext.transformedBody, websocketState);
 	const preflightRequestBytes = jsonByteLength({ type: "response.create", ...chainedBody });
@@ -4064,6 +4070,8 @@ export async function prewarmOpenAICodexResponses(
 		return;
 	}
 	let connection: CodexWebSocketConnection;
+	const warming = prewarmBody ? Promise.withResolvers<void>() : undefined;
+	if (warming) state.warming = warming.promise;
 	try {
 		connection = await logger.time(
 			"prewarmCodex:establishWs",
@@ -4131,6 +4139,11 @@ export async function prewarmOpenAICodexResponses(
 			recordCodexWebSocketFailure(state, true, { oversized: isCodexWebSocketOversizedError(websocketError, state) });
 		}
 		throw websocketError;
+	} finally {
+		if (warming) {
+			if (state.warming === warming.promise) state.warming = undefined;
+			warming.resolve();
+		}
 	}
 	state.prewarmed = true;
 }

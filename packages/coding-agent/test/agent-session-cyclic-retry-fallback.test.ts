@@ -22,7 +22,7 @@ it("ends the retry saga after one pass over mutually recursive fallback chains",
 		// back through each model's own chain and points the walk back at the
 		// model that just failed.
 		chains: { [SONNET]: [MINI], [MINI]: [SONNET] },
-		settings: { "retry.maxRetries": 1, "retry.baseDelayMs": 1 },
+		settings: { "retry.maxRetries": 1, "retry.retriesBeforeFallback": 0, "retry.baseDelayMs": 1 },
 		respond: model => {
 			if (requested.length >= 6) throw new Error(`Cyclic retry fallback: ${requested.join(" -> ")}`);
 			requested.push(sel(model));
@@ -55,7 +55,7 @@ it("ends an automatic-thinking cycle after one pass over both models", async () 
 	const requested: string[] = [];
 	const { session, events } = h.fallback({
 		chains: { [SONNET]: [MINI], [MINI]: [SONNET] },
-		settings: { "retry.maxRetries": 1, "retry.baseDelayMs": 1 },
+		settings: { "retry.maxRetries": 1, "retry.retriesBeforeFallback": 0, "retry.baseDelayMs": 1 },
 		respond: model => {
 			if (requested.length >= 6) throw new Error(`Cyclic retry fallback: ${requested.join(" -> ")}`);
 			requested.push(sel(model));

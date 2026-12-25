@@ -75,6 +75,11 @@ async function runCli(
 		models: [{ id: "loopback-model", reasoning: false }],
 	};
 	await Bun.write(path.join(home, ".omp", "agent", "models.yml"), JSON.stringify({ providers: { loopback } }));
+	// Disable fork default advisor/stop-gate in the loopback CLI fixture so strict-schema runs exit promptly.
+	await Bun.write(
+		path.join(home, ".omp", "agent", "config.yml"),
+		JSON.stringify({ advisor: { enabled: false }, autonomy: { stopGate: false } }),
+	);
 	const proc = Bun.spawn(
 		[
 			process.execPath,
@@ -82,6 +87,9 @@ async function runCli(
 			"--no-title",
 			"--no-lsp",
 			"--no-extensions",
+			// Named explicitly: OMPx's built-in `tnx` provider would otherwise win the default over the loopback.
+			"--model",
+			"loopback/loopback-model",
 			...(launch.withTools ? [] : ["--no-tools"]),
 			...args,
 		],

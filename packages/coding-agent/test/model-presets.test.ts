@@ -33,7 +33,7 @@ import {
 	type ModelPreset,
 	type SessionModelPreset,
 } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SETUP_CONFIG_VERSION, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { CfgProtocolHandler, setCfgApprovalHost } from "@oh-my-pi/pi-coding-agent/internal-urls/cfg-protocol";
 import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
 import type { InternalWriteResult } from "@oh-my-pi/pi-coding-agent/internal-urls/types";
@@ -835,6 +835,8 @@ describe("model presets", () => {
 
 		it("another instance's switch changes the preset new sessions start on, not a running session's roles", async () => {
 			await writeYaml(box.configPath, {
+				// Current setup version: no first-run migration seeds OMPx default roles.
+				setupVersion: SETUP_CONFIG_VERSION,
 				modelRoles: { default: SONNET },
 				modelPresets: {
 					opus: { modelRoles: { default: OPUS } },

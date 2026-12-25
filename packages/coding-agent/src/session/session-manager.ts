@@ -50,7 +50,8 @@ import {
 } from "../workspace-roots";
 import { ArtifactManager, type ArtifactManagerApi } from "./artifacts";
 import { type BlobPutOptions, type BlobPutResult, BlobStore, lazyImageDataSync, parseBlobRef } from "./blob-store";
-import { invalidateMessageCache } from "@oh-my-pi/pi-agent-core/compaction";
+import { getPreservedOpenAiRemoteCompactionData, invalidateMessageCache } from "@oh-my-pi/pi-agent-core/compaction";
+import { getCompactionV2PreserveData } from "@oh-my-pi/pi-agent-core/compaction/compaction-v2-streaming";
 import { ColdStore, readColdTransiently } from "./cold-store";
 import type { CompactionMethod } from "./compaction";
 import { archiveEntries, rehydrateEntries } from "./entry-archival";
@@ -199,6 +200,19 @@ const DRAFT_ONLY_SESSION_MARKER = ".draft-only-session";
 const SUPERSEDED_COMPACTION_SUMMARY = "[Superseded compaction summary elided after a newer compaction]";
 const SUPERSEDED_COMPACTION_SHORT_SUMMARY = "Superseded compaction elided";
 const DISCARDED_ENTRY_BRANCH_MARKER = "discarded-entry-branch";
+
+/**
+ * Newest compaction every model can read, or -1. A provider-native one is skipped by readers that cannot replay
+ * it, so the history it covers must not be archived or elided on its account.
+ */
+function portableCompactionIndex(path: readonly SessionEntry[]): number {
+	return path.findLastIndex(
+		entry =>
+			entry.type === "compaction" &&
+			!getCompactionV2PreserveData(entry.preserveData) &&
+			!getPreservedOpenAiRemoteCompactionData(entry.preserveData),
+	);
+}
 /** `model_usage` purpose carrying the billed usage of an assistant turn removed by `discardEntryDurably`. */
 const DISCARDED_TURN_USAGE_PURPOSE = "discarded-turn";
 /**
@@ -2281,10 +2295,10 @@ export class SessionManager {
 	 * a newer summary. Compactions carrying preserved metadata remain complete:
 	 * rewinding to one of those entries still needs both its summary and archive.
 	 */
-	#elideSupersededCompactionsOnBranch(leafId: string | null): boolean {
-		if (!leafId) return false;
+	#elideSupersededCompactionsOnBranch(appendedId: string): boolean {
+		const path = this.#index.pathTo(appendedId);
 		let changed = false;
-		for (const entry of this.#index.pathTo(leafId)) {
+		for (const entry of path.slice(0, Math.max(0, portableCompactionIndex(path)))) {
 			if (entry.type !== "compaction") continue;
 			if (entry.preserveData !== undefined) continue;
 			if (
@@ -2981,10 +2995,11 @@ export class SessionManager {
 	 * compaction's kept prefix remains inline because context construction emits
 	 * it before the summary.
 	 */
-	#archiveColdEntriesBefore(compaction: CompactionEntry): boolean {
-		const path = this.#index.pathTo(compaction.id);
-		const compactionIndex = path.findIndex(entry => entry.id === compaction.id);
-		if (compactionIndex < 1) return false;
+	#archiveColdEntriesBefore(appended: CompactionEntry): boolean {
+		const path = this.#index.pathTo(appended.id);
+		const compactionIndex = portableCompactionIndex(path);
+		const compaction = path[compactionIndex];
+		if (compaction?.type !== "compaction") return false;
 		const keptIndex = path.findIndex(entry => entry.id === compaction.firstKeptEntryId);
 		const coldEnd = keptIndex >= 0 ? keptIndex : compactionIndex;
 		if (coldEnd < 1) return false;
@@ -5101,7 +5116,7 @@ export class SessionManager {
 		};
 		this.#recordEntry(entry);
 		const archivedColdEntries = this.#archiveColdEntriesBefore(entry);
-		const elidedSupersededCompactions = this.#elideSupersededCompactionsOnBranch(entry.parentId);
+		const elidedSupersededCompactions = this.#elideSupersededCompactionsOnBranch(entry.id);
 		this.#stowColdEntries();
 		if (archivedColdEntries || elidedSupersededCompactions) {
 			void this.#rewriteAtomically().catch(err => this.#noteDiskFailure(err));
@@ -5405,13 +5420,7 @@ export class SessionManager {
 	rehydrateActivePath(): void {
 		const path = this.getBranch();
 		if (path.length === 0) return;
-		let latestCompactionIndex = -1;
-		for (let index = path.length - 1; index >= 0; index--) {
-			if (path[index]?.type === "compaction") {
-				latestCompactionIndex = index;
-				break;
-			}
-		}
+		const latestCompactionIndex = portableCompactionIndex(path);
 		if (latestCompactionIndex < 0) {
 			rehydrateEntries(path, this.#blobs, { frames: false });
 			return;

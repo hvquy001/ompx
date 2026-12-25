@@ -97,7 +97,14 @@ function createModelRegistryStub(key = "key") {
 }
 
 function isolated(overrides: Record<string, unknown> = {}): Settings {
-	return Settings.isolated({ "compaction.enabled": false, "compaction.idleEnabled": false, ...overrides });
+	return Settings.isolated({
+		"compaction.enabled": false,
+		"compaction.idleEnabled": false,
+		// OMPx enables the advisor and stop gate by default; their side requests stall scripted turns.
+		"advisor.enabled": false,
+		"autonomy.stopGate": false,
+		...overrides,
+	});
 }
 
 function testModel(spec: Partial<ModelSpec<Api>> & { api: Api }): Model<Api> {
@@ -1909,7 +1916,7 @@ describe("AgentSession message pipeline", () => {
 				sessionManager,
 				settings: Settings.isolated({ "compaction.enabled": false }),
 				contextGcDbPath: dbPath,
-				modelRegistry: {} as never,
+				modelRegistry: { find: () => undefined } as never,
 			});
 			sessions.push(session);
 

@@ -77,6 +77,9 @@ const agent = new Agent({
 });
 // Config values, not overrides, so the slash commands can turn them off again.
 const settings = Settings.isolated({ "compaction.enabled": false, "goal.continuationModes": ["rpc"] });
+// The fork turns these on by default; only `defaultOn` may enable them here.
+cfgAdvisorEnabled.set(settings, false);
+cfgComputerEnabled.set(settings, false);
 if (defaultOn.has("extended-context")) cfgExtendedContext.set(settings, true);
 if (defaultOn.has("computer")) cfgComputerEnabled.set(settings, true);
 if (defaultOn.has("stt")) cfgSttEnabled.set(settings, true);

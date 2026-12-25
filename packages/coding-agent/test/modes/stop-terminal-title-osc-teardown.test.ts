@@ -18,7 +18,7 @@ import { createModeTerminal, type ModeTerminal } from "../helpers/mode-terminal"
 import { captureTerminalWrites } from "../helpers/Ucodingagen27";
 import { mockWindowsConsoleTitle, type WindowsConsoleTitleMock } from "../terminal-title-test-utils";
 const OSC_7501_CLEAR = "\x1b]7501;state=clear\x1b\\";
-const OSC_7501_DONE = "\x1b]7501;state=done:app=omp\x1b\\";
+const OSC_7501_DONE = "\x1b]7501;state=done:app=ompx\x1b\\";
 const TITLE_CLEAR_AND_POP = "\x1b]0;\x07\x1b[23;2t";
 const SPEC_TOKEN = "dummy-token-replace-me";
 

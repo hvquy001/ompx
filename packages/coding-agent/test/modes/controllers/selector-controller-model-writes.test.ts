@@ -9,7 +9,8 @@ import { defaultSessionModelPreset } from "@oh-my-pi/pi-coding-agent/config/mode
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { formatModelStringWithRouting, parseModelPattern } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { cfgModelRoleStorage } from "@oh-my-pi/pi-coding-agent/config/model-settings";
-import { type RawSettings, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { TurnSignalService } from "@oh-my-pi/pi-coding-agent/signals/turn-signal-service";
+import { type RawSettings, Settings, SETUP_CONFIG_VERSION } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
 import { SecretObfuscator } from "@oh-my-pi/pi-coding-agent/secrets";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -211,6 +212,8 @@ describe("SelectorController model selector writes", () => {
 		const { controller, showError } = start(Settings.isolated(), sonnet);
 		vi.spyOn(session!.agent, "prompt").mockResolvedValue(undefined);
 		vi.spyOn(autoThinkingClassifier, "classifyDifficulty").mockResolvedValue(Effort.High);
+		// Jev signals outrank the classifier; keep them out so the resolved level is deterministic.
+		vi.spyOn(TurnSignalService.prototype, "classifyPrompt").mockResolvedValue(undefined);
 		session!.setThinkingLevel(AUTO_THINKING);
 
 		// Unresolved auto shows as auto.
@@ -354,6 +357,8 @@ describe("SelectorController model selector writes", () => {
 		};
 		const configPath = tempDir.join("agent", "config.yml");
 		const config = YAML.stringify({
+			// Already migrated: a load-time setup migration would otherwise rewrite the file.
+			setupVersion: SETUP_CONFIG_VERSION,
 			modelRoleStorage: "session",
 			modelRoles,
 			...(named && {
@@ -398,7 +403,11 @@ describe("SelectorController model selector writes", () => {
 			expect(session!.sessionManager.getModelPreset()).toEqual({ preset: "work" });
 			expect(after).toBe(config);
 		} else {
-			expect(YAML.parse(after)).toEqual({ modelRoleStorage: "global", modelRoles });
+			expect(YAML.parse(after)).toEqual({
+				setupVersion: SETUP_CONFIG_VERSION,
+				modelRoleStorage: "global",
+				modelRoles,
+			});
 		}
 	});
 

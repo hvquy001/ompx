@@ -994,6 +994,11 @@ export class InputController {
 			return true;
 		}
 		if (this.ctx.shell.overlays.open()) return false;
+		// A running turn stays cancellable when nothing on the focus path took Esc.
+		if (km.matches(key, "app.interrupt") && !this.#composerFocused() && this.ctx.viewSession.isStreaming) {
+			this.handleInterrupt();
+			return true;
+		}
 		if (km.matches(key, "app.thinking.toggle")) {
 			this.toggleThinkingBlockVisibility();
 			return true;

@@ -5004,18 +5004,25 @@ export class SessionMaintenance {
 			// one; a compacted context often fits without changing models. Counted
 			// against the same no-progress cap as the no-promotion path below so an
 			// empty `length` loop (#10594) still terminates.
+			// With the window open and no larger model to move to, there is nothing to
+			// shrink for, so the paths below own the turn.
 			const compactionSettings = this.#compactionSettings;
 			if (
+				(windowExhausted ||
+					(cfgContextPromotionEnabled.get(this.#host.settings) &&
+						this.#model !== undefined &&
+						(await this.resolveContextPromotionTarget(this.#model, contextWindow)) !== undefined)) &&
 				compactionSettings.enabled &&
 				hasConfiguredCompactionMethod(compactionSettings) &&
 				this.#incompleteRecoveryAttempts < INCOMPLETE_RECOVERY_MAX_RETRIES
 			) {
-				this.#incompleteRecoveryAttempts++;
 				const outcome = await this.#host.runRecoveryCompactionWithRollback("incomplete", assistantMessage, {
 					autoContinue,
 					triggerContextTokens: calculateContextTokens(assistantMessage.usage),
 				});
 				if (outcome.historyRewritten || outcome.continuationScheduled) {
+					// Counted only when compaction took the turn; otherwise a path below counts it.
+					this.#incompleteRecoveryAttempts++;
 					return outcome;
 				}
 			}
@@ -7556,6 +7563,8 @@ export class SessionMaintenance {
 		let lastProgressEmitAt = 0;
 
 		let compactionCommitted = false;
+		// Set when this pass already scheduled the turn that takes the queue.
+		let queueContinuationScheduled = false;
 		try {
 			// Install the controller before announcing the pass so new input
 			// waits for the context rewrite instead of entering the live loop.
@@ -7853,12 +7862,14 @@ export class SessionMaintenance {
 							terminalTextAnswer,
 							suppressContinuation,
 						});
-					} else if (rescueRewroteHistory && !suppressContinuation && this.#host.agent.hasQueuedMessages()) {
-						// Only a rescue that actually reclaimed something may drive the
-						// queue forward. With nothing reclaimed the pass made no
-						// progress, so the continuation decision belongs to the
-						// overflow-recovery caller — scheduling here as well made a
-						// queued turn continue twice.
+					} else if (
+						(rescueRewroteHistory || reason !== "overflow") &&
+						!suppressContinuation &&
+						this.#host.agent.hasQueuedMessages()
+					) {
+						// An overflow pass that reclaimed nothing leaves the continuation
+						// decision to the overflow-recovery caller: scheduling here as well
+						// made a queued turn continue twice. Every other pass drives the queue.
 						this.#host.scheduleAgentContinue({
 							source: "frame-rescue-queued-message",
 							delayMs: 100,
@@ -7866,6 +7877,7 @@ export class SessionMaintenance {
 							shouldContinue: () => this.#host.agent.hasQueuedMessages(),
 						});
 						continuationScheduled = true;
+						queueContinuationScheduled = true;
 					}
 					if (deadEndWarning) {
 						this.#host.emitNotice("warning", deadEndWarning, "compaction");
@@ -8591,7 +8603,7 @@ export class SessionMaintenance {
 				// Auto-compaction can schedule a queued continuation before its controller
 				// is cleared. That task correctly refuses to run while maintenance is active,
 				// so re-drain after the outer controller is gone rather than stranding the queue.
-				this.#host.drainStrandedQueuedMessages();
+				if (!queueContinuationScheduled) this.#host.drainStrandedQueuedMessages();
 			}
 		}
 		return COMPACTION_CHECK_NONE;

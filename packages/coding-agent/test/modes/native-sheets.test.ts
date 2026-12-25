@@ -155,7 +155,7 @@ describe("sheets Tern draws", () => {
 			expect.arrayContaining([
 				{ k: "Fast tier", v: [{ t: "Fast (priority)" }] },
 				{ k: "Slow mode", v: [{ t: "off" }] },
-				{ k: "Computer use", v: [{ t: "disabled" }] },
+				{ k: "Computer use", v: [{ t: "enabled" }] },
 				{ k: "Computer prelude", v: [{ t: "inactive" }] },
 			]),
 		);

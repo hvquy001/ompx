@@ -56,7 +56,8 @@ describe("browser documentation", () => {
 			const core = codeIdentifiers(definition.firstCallDocumentation ?? "");
 			expect(core.size).toBeGreaterThan(0);
 			expect([...core].filter(name => !full.has(name))).toEqual([]);
-			expect(full.has("act")).toBe(act === "on");
+			// `dryRun` names the act helpers alone: OMPx's Jev goal docs also mention `tab.act`.
+			expect(full.has("dryRun")).toBe(act === "on");
 		}
 	});
 });
