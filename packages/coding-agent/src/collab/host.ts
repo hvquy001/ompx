@@ -22,9 +22,7 @@ import type {
 	AgentEvent as WireAgentEvent,
 	SessionEntry as WireSessionEntry,
 } from "@oh-my-pi/pi-wire";
-import { assertLiveProviderAllowed, LiveSessionController } from "../live/controller";
-import { LocalAgentEndpoint, localAgentIdentity } from "../live/local-endpoints";
-import { RelayMediaEndpoint } from "../live/relay-media-endpoint";
+import { LiveSessionController } from "../live/controller";
 import { cfgContinueShortcuts } from "../modes/settings";
 import type { InteractiveModeContext } from "../modes/types";
 import { AgentLifecycleManager } from "../registry/agent-lifecycle";
@@ -33,6 +31,7 @@ import { type AgentRef, AgentRegistry } from "../registry/agent-registry";
 import type { AgentSessionEvent } from "../session/agent-session";
 import { toWireEvent } from "../session/loop-end-wire";
 import { stripImagesFromMessage, USER_INTERRUPT_LABEL } from "../session/messages";
+import { describeFallbackApplied } from "../session/retry-fallback-reason";
 import type { SessionEntry as StoredSessionEntry } from "../session/session-entries";
 import { TASK_SUBAGENT_LIFECYCLE_CHANNEL, TASK_SUBAGENT_PROGRESS_CHANNEL } from "../task/types";
 import { generateRoomKey, generateWriteToken, importRoomKey } from "./crypto";
@@ -314,7 +313,6 @@ export class CollabHost {
 	#pendingUi = new Map<number, PendingCollabUiRequest>();
 	#lastStateJson = "";
 	#liveSession: LiveSessionController | undefined;
-	#liveMedia: RelayMediaEndpoint | undefined;
 	#livePeer: number | undefined;
 	#stateDebounce: Timer | null = null;
 	/** An end edge was seen whose settled snapshot has not gone out yet; see `#scheduleStateBroadcast`. */
@@ -637,6 +635,12 @@ export class CollabHost {
 			const wireEvent = toWireEvent(event);
 			if (isWireAgentEvent(wireEvent)) this.#broadcastEvent(wireEvent);
 			this.#onEventForState(event);
+			// `retry_fallback_applied` is not a wire event, so a guest never sees the warning the host terminal draws for
+			// it. Guests get the same text as a source-less notice, which they draw as the host does. It goes to guests
+			// only: `session.emitNotice` would make the host terminal draw the warning a second time.
+			if (event.type === "retry_fallback_applied" && this.#broadcastAllowed()) {
+				this.#broadcastEvent({ type: "notice", level: "warning", message: describeFallbackApplied(event) });
+			}
 		});
 		// Subagent frames publish on the session tree's observability bus at
 		// any spawn depth; mirroring from it is what lets nested agents reach
@@ -978,10 +982,11 @@ export class CollabHost {
 				this.#handleLiveOffer(frame.reqId, frame.sdp, fromPeer, frame.lang);
 				break;
 			case "live-mute":
-				void this.#liveMedia?.setMuted(frame.muted);
+				if (this.#liveSession && this.#liveSession.muted !== frame.muted) {
+					this.#liveSession.toggleMute();
+				}
 				break;
 			case "live-level":
-				this.#liveMedia?.submitLevel(frame.level);
 				break;
 			case "live-stop":
 				void this.#stopLive("the guest ended the call", fromPeer);
@@ -1431,30 +1436,16 @@ export class CollabHost {
 			return;
 		}
 
-		const media = new RelayMediaEndpoint({
-			sendAnswer: (id, result) => {
-				this.#socket?.send(
-					"sdp" in result
-						? { t: "live-answer", reqId: id, sdp: result.sdp }
-						: { t: "live-answer", reqId: id, error: result.error },
-					fromPeer,
-				);
-			},
-			sendMute: muted => this.#socket?.send({ t: "live-phase", phase: muted ? "muted" : "listening" }, fromPeer),
-			sendEnded: reason => this.#socket?.send({ t: "live-ended", reason }, fromPeer),
-		});
-		this.#liveMedia = media;
 		this.#livePeer = fromPeer;
 
 		const session = new LiveSessionController({
-			media,
-			agent: new LocalAgentEndpoint(this.#ctx.session, message => this.#ctx.extractAssistantText(message)),
-			identity: localAgentIdentity(this.#ctx.session),
-			authStorage: this.#ctx.session.modelRegistry.authStorage,
-			assertProviderAllowed: () => assertLiveProviderAllowed(this.#ctx.session),
+			session: this.#ctx.session,
+			extractAssistantText: message => this.#ctx.extractAssistantText(message),
+			sdpOffer: sdp,
 			language: lang,
 			callbacks: {
 				onPhase: phase => this.#socket?.send({ t: "live-phase", phase }, fromPeer),
+				onLevels: () => {},
 				onTranscript: transcript => {
 					if (!transcript) return;
 					this.#socket?.send(
@@ -1474,33 +1465,41 @@ export class CollabHost {
 			},
 		});
 		this.#liveSession = session;
-		media.submitOffer(reqId, sdp);
-		// The browser's peer is already negotiating by the time it sends the offer;
-		// signaling is the only step left before media flows.
-		media.markConnected();
 
 		this.#ctx.session.emitNotice("info", `${peer.name} started a voice call`, "collab");
-		void session.start().catch(cause => {
-			const message = cause instanceof Error ? cause.message : String(cause);
-			media.failSignaling(message);
-			void this.#stopLive(message, fromPeer);
-		});
+		void session
+			.start()
+			.then(() => {
+				if (this.#liveSession !== session) return;
+				const answer = session.sdpAnswer;
+				if (answer === undefined) {
+					const message = "The live session stopped before its SDP answer was available.";
+					this.#socket?.send({ t: "live-answer", reqId, error: message }, fromPeer);
+					void this.#stopLive(message, fromPeer);
+					return;
+				}
+				this.#socket?.send({ t: "live-answer", reqId, sdp: answer }, fromPeer);
+			})
+			.catch(cause => {
+				const message = cause instanceof Error ? cause.message : String(cause);
+				this.#socket?.send({ t: "live-answer", reqId, error: message }, fromPeer);
+				void this.#stopLive(message, fromPeer);
+			});
 	}
 
 	async #stopLive(reason: string, fromPeer?: number): Promise<void> {
 		const session = this.#liveSession;
-		const media = this.#liveMedia;
 		const peer = this.#livePeer;
 		if (fromPeer !== undefined && peer !== undefined && fromPeer !== peer) return;
 		this.#liveSession = undefined;
-		this.#liveMedia = undefined;
 		this.#livePeer = undefined;
-		if (!session && !media) return;
+		if (!session) return;
 		try {
-			await session?.stop();
+			await session.stop();
 		} catch (cause) {
 			logger.debug("collab live stop failed", { error: cause instanceof Error ? cause.message : String(cause) });
 		}
+
 		if (peer !== undefined) this.#socket?.send({ t: "live-ended", reason }, peer);
 	}
 

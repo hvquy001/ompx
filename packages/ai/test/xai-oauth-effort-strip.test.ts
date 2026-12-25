@@ -58,9 +58,9 @@ describe("xAI Responses reasoning payload (regression)", () => {
 			getBundledModel<"openai-responses">("xai-oauth", "grok-4.6"),
 		);
 
-		expect(payload45.reasoning).toEqual({ effort: "high" });
+		expect(payload45.reasoning).toEqual({ effort: "low" });
 		expect(payload45.include).toContain("reasoning.encrypted_content");
-		expect(payload46.reasoning).toEqual({ effort: "high", summary: "concise" });
+		expect(payload46.reasoning).toEqual({ effort: "low", summary: "concise" });
 		expect(payload46.include).toContain("reasoning.encrypted_content");
 	});
 

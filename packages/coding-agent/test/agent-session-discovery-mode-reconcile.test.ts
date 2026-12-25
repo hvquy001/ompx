@@ -211,7 +211,11 @@ describe("AgentSession tool-discovery mode reconcile", () => {
 			// The discovery tool is stripped, but every allowed MCP tool is now
 			// active (mirroring an initial discovery-off session). The previously
 			// active MCP tool must not disappear.
-			expect(session.getActiveToolNames()).toEqual(["read", "mcp__docs_search", "mcp__slack_send_message"]);
+			expect(session.getActiveToolNames().toSorted()).toEqual([
+				"mcp__docs_search",
+				"mcp__slack_send_message",
+				"read",
+			]);
 			expect(session.getAllToolNames()).not.toContain("search_tool_bm25");
 		});
 	});

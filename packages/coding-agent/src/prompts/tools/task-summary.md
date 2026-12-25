@@ -1,4 +1,3 @@
-
 <task-result id="{{id}}" agent="{{agentName}}" status="{{status}}"{% if model %} model="{{model}}"{% endif %}{% if fallback %} fallback="true"{% endif %} duration="{{duration}}">
 <status>{{status}}</status>
 {% if evidence %}evidence: {{evidence}} — re-run its Acceptance check before accepting{% endif %}

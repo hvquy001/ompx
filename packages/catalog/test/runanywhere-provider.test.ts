@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { providerEntry, seedModels } from "@oh-my-pi/pi-catalog/compat/providers";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
@@ -37,7 +38,10 @@ describe("RunAnywhere provider", () => {
 	// medium, and low.`), so the ladders are wire contracts, not cosmetics.
 	test("bakes the measured per-model reasoning surface", () => {
 		const byId = new Map(
-			getBundledModels("runanywhere").map(model => [model.id, model as Model<"openai-completions">]),
+			seedModels("runanywhere").map(spec => {
+				const model = buildModel(spec);
+				return [model.id, model as Model<"openai-completions">];
+			}),
 		);
 
 		const glm = byId.get("glm-5.3-flash");

@@ -57,7 +57,6 @@ export * from "./secrets";
 export type { FindingPriority, FindingDetails, SubmitReviewDetails } from "../task/task-details";
 export * from "./security-scan";
 export * from "./shake";
-export * from "./ssh";
 export * from "./super-review";
 export * from "./think";
 export * from "./todo";

@@ -48,7 +48,6 @@ import type { AntigravityCliOptions } from "./providers/antigravity-cli";
 import type { AppleFoundationModelsOptions } from "./providers/apple-foundation-models";
 import type { CursorOptions } from "./providers/cursor";
 import type { DevinOptions } from "./providers/devin";
-import { type FactoryDroidOptions, streamFactoryDroid } from "./providers/factory-droid";
 import { streamGitLabDuo } from "./providers/gitlab-duo";
 import { type GitLabDuoWorkflowOptions, streamGitLabDuoWorkflow } from "./providers/gitlab-duo-workflow";
 import type { GoogleOptions } from "./providers/google";
@@ -108,7 +107,9 @@ import { AssistantMessageEventStream } from "./utils/event-stream";
 import { applyGlyphCodec } from "./utils/glyph-codec";
 import { wrapLeakedThinkingStream } from "./utils/leaked-thinking-stream";
 import { withResolvedHeaders } from "./utils/model-headers";
+import { withResponseCredential } from "./utils/provider-response";
 import { withThinkingLoopGuard } from "./utils/thinking-loop";
+import { withDefusedToolMarkup } from "./utils/tool-markup-defuse";
 import { withTransportFetch } from "./utils/transport-fetch";
 
 function isGoogleVertexAuthenticatedModel(model: Model<Api>): boolean {
@@ -123,10 +124,16 @@ function isGoogleVertexAuthenticatedModel(model: Model<Api>): boolean {
 /**
  * Apply live leaked-thinking healing unless the request reaches the model's official endpoint
  * ({@link reachesOfficialEndpoint}): official Anthropic / OpenAI / Codex endpoints return structured
- * thinking blocks and never leak reasoning idioms into the visible text channel.
+ * thinking blocks and never leak reasoning idioms into the visible text channel. `context` is the
+ * request the provider is sent, its reasoning tags defused by {@link withDefusedToolMarkup} on the same
+ * condition; one the model still writes next to a line of that request is a quote, and stays text.
  */
-function healLeakedThinking(model: Model<Api>, inner: AssistantMessageEventStream): AssistantMessageEventStream {
-	return reachesOfficialEndpoint(model) ? inner : wrapLeakedThinkingStream(inner);
+function healLeakedThinking(
+	model: Model<Api>,
+	context: Context,
+	inner: AssistantMessageEventStream,
+): AssistantMessageEventStream {
+	return reachesOfficialEndpoint(model) ? inner : wrapLeakedThinkingStream(inner, { context });
 }
 
 /**
@@ -361,6 +368,7 @@ function withProviderInFlightLimit<
 	},
 >(
 	model: Model<Api>,
+	context: Context,
 	options: TOptions | undefined,
 	dispatch: (limited: boolean) => AssistantMessageEventStream,
 	planCapExempt = false,
@@ -379,7 +387,7 @@ function withProviderInFlightLimit<
 	const limit = resolveProviderInFlightLimit(model.provider, policy?.maxInFlight, options);
 	if (limit === undefined) {
 		options?.beforeDispatch?.();
-		return healLeakedThinking(model, dispatch(false));
+		return healLeakedThinking(model, context, dispatch(false));
 	}
 	const sharedScope =
 		policy?.maxInFlight !== undefined
@@ -399,7 +407,7 @@ function withProviderInFlightLimit<
 				throw options.signal.reason ?? new AIError.AbortError("Provider request aborted before dispatch");
 			}
 			options?.beforeDispatch?.();
-			const inner = healLeakedThinking(model, dispatch(true));
+			const inner = healLeakedThinking(model, context, dispatch(true));
 			let terminalEvent: AssistantMessageEvent | undefined;
 			for await (const event of inner) {
 				if (event.type === "done" || event.type === "error") {
@@ -573,15 +581,29 @@ function streamUnguarded<TApi extends Api>(
 			streamUnguarded(resolvedModel, context, options),
 		);
 	}
+	// Cursor's tool calls and results travel through exec handlers, outside the request: there
+	// is no wire copy to defuse or reply to restore.
+	if (model.api === "cursor-agent") return streamWire(model, context, options);
+	return withDefusedToolMarkup(model, context, wire => streamWire(model, wire, options));
+}
+
+/** {@link streamUnguarded} once the request is in its wire form: markup defused, headers resolved. */
+function streamWire<TApi extends Api>(
+	model: Model<TApi>,
+	context: Context,
+	options: OptionsForApi<TApi> | undefined,
+): AssistantMessageEventStream {
 	if (!model.requiresGlyphTokenization) {
-		return withProviderInFlightLimit(model, options, limited => streamDispatch(model, context, options, limited));
+		return withProviderInFlightLimit(model, context, options, limited =>
+			streamDispatch(model, context, options, limited),
+		);
 	}
 	const codec = applyGlyphCodec(context);
 	const execHandlers = options?.execHandlers;
 	const wireOptions: OptionsForApi<TApi> | undefined =
 		execHandlers === undefined ? options : { ...options, execHandlers: codec.wrapCursorExecHandlers(execHandlers) };
 	return codec.wrap(
-		withProviderInFlightLimit(model, wireOptions, limited =>
+		withProviderInFlightLimit(model, codec.context, wireOptions, limited =>
 			streamDispatch(model, codec.context, wireOptions, limited),
 		),
 	);
@@ -654,12 +676,6 @@ function streamDispatch<TApi extends Api>(
 	}
 	if (model.api === "bedrock-converse-stream") {
 		return streamBedrock(model as Model<"bedrock-converse-stream">, context, requestOptions as BedrockOptions);
-	}
-	if (model.api === "factory-droid-agent") {
-		return streamFactoryDroid(model as Model<"factory-droid-agent">, context, {
-			...(requestOptions as FactoryDroidOptions),
-			waitForTerminalDrain: limited,
-		});
 	}
 
 	const { model: providerModel, options: preparedOptions } = prepareProviderRequest(
@@ -987,7 +1003,7 @@ function streamSimpleRequest<TApi extends Api>(
 	context: Context,
 	options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
-	const requestOptions = withSupportedSamplingParams(
+	let requestOptions = withSupportedSamplingParams(
 		model,
 		withTransportFetch(model, (options || {}) as SimpleStreamOptions),
 	);
@@ -1024,6 +1040,7 @@ function streamSimpleRequest<TApi extends Api>(
 					...requestOptions,
 					apiKey: resolvedApiKeyBearer(resolved),
 					credentialId,
+					onResponse: withResponseCredential(requestOptions.onResponse, credentialId),
 					oauthIdentity: credential?.oauthIdentity,
 					...(withheldTier ? { serviceTier: undefined } : {}),
 				};
@@ -1042,6 +1059,7 @@ function streamSimpleRequest<TApi extends Api>(
 					if (
 						!emittedReplayUnsafeEvent &&
 						event.type === "error" &&
+						event.error.errorRequiresCompaction !== true &&
 						isRetryableUpstreamError(
 							model,
 							event.error,
@@ -1158,13 +1176,32 @@ function streamSimpleRequest<TApi extends Api>(
 	}
 
 	if (requestOptions.reasoning === Effort.Persistent) {
-		requireSupportedEffort(model, requestOptions.reasoning);
-		if (model.api !== "openai-codex-responses") standardEffort(requestOptions.reasoning);
+		// Persistent is unused once reasoning is off. Checking it here throws
+		// before dispatch; leaving it set makes GitLab Duo fetch a direct-access
+		// token and then reject the unused setting. Clear it and keep the off
+		// flags so the chat is still sent with reasoning disabled.
+		if (requestOptions.disableReasoning || requestOptions.forceReasoningOff) {
+			requestOptions = { ...requestOptions, reasoning: undefined };
+		} else {
+			requireSupportedEffort(model, requestOptions.reasoning);
+			if (model.api !== "openai-codex-responses") standardEffort(requestOptions.reasoning);
+		}
 	}
 	return withProbedThinking(model, context, requestOptions, streamSimpleDispatch);
 }
 
 function streamSimpleDispatch<TApi extends Api>(
+	model: Model<TApi>,
+	context: Context,
+	requestOptions: SimpleStreamOptions,
+): AssistantMessageEventStream {
+	// Cursor's tool calls and results travel outside the request (see `streamUnguarded`).
+	if (model.api === "cursor-agent") return streamSimpleRoute(model, context, requestOptions);
+	// Some routes below heal reasoning without passing through `streamUnguarded`.
+	return withDefusedToolMarkup(model, context, wire => streamSimpleRoute(model, wire, requestOptions));
+}
+
+function streamSimpleRoute<TApi extends Api>(
 	model: Model<TApi>,
 	context: Context,
 	requestOptions: SimpleStreamOptions,
@@ -1178,6 +1215,7 @@ function streamSimpleDispatch<TApi extends Api>(
 	if (model.transport === "pi-native") {
 		return withProviderInFlightLimit(
 			model,
+			context,
 			requestOptions,
 			() => {
 				const nativeOptions =
@@ -1215,7 +1253,7 @@ function streamSimpleDispatch<TApi extends Api>(
 	// Check custom API registry (extension-provided APIs)
 	const customApiProvider = getCustomApi(model.api);
 	if (customApiProvider) {
-		return withProviderInFlightLimit(model, requestOptions, limited =>
+		return withProviderInFlightLimit(model, context, requestOptions, limited =>
 			customApiProvider.streamSimple(model, context, { ...requestOptions, waitForTerminalDrain: limited }),
 		);
 	}
@@ -1247,7 +1285,7 @@ function streamSimpleDispatch<TApi extends Api>(
 
 	// GitLab Duo - wraps Anthropic/OpenAI behind GitLab AI Gateway direct access tokens
 	if (model.provider === "gitlab-duo") {
-		return withProviderInFlightLimit(model, requestOptions, limited =>
+		return withProviderInFlightLimit(model, context, requestOptions, limited =>
 			streamGitLabDuo(model, context, {
 				...requestOptions,
 				apiKey,
@@ -1262,6 +1300,7 @@ function streamSimpleDispatch<TApi extends Api>(
 		requestOptions.beforeDispatch?.();
 		return healLeakedThinking(
 			model,
+			context,
 			streamGitLabDuoWorkflow(model as Model<"gitlab-duo-agent">, context, {
 				...requestOptions,
 				apiKey,
@@ -1278,7 +1317,7 @@ function streamSimpleDispatch<TApi extends Api>(
 		// thinking, so clamp disabled requests to the lowest supported effort
 		// (mirrors the mapOptionsForApi path every other provider takes).
 		const kimiOptions = normalizeMandatoryReasoningOptions(model, requestOptions);
-		return withProviderInFlightLimit(model, kimiOptions, limited =>
+		return withProviderInFlightLimit(model, context, kimiOptions, limited =>
 			streamKimi(model as Model<"openai-completions">, context, {
 				...kimiOptions,
 				apiKey,
@@ -1291,7 +1330,7 @@ function streamSimpleDispatch<TApi extends Api>(
 	// Synthetic - route to dedicated handler that wraps OpenAI or Anthropic API
 	if (model.provider === "synthetic") {
 		// Pass raw SimpleStreamOptions - streamSynthetic handles mapping internally.
-		return withProviderInFlightLimit(model, requestOptions, limited =>
+		return withProviderInFlightLimit(model, context, requestOptions, limited =>
 			streamSynthetic(model as Model<"openai-completions">, context, {
 				...requestOptions,
 				apiKey,
@@ -1310,7 +1349,7 @@ export async function completeSimple<TApi extends Api>(
 	context: Context,
 	options?: SimpleStreamOptions,
 ): Promise<AssistantMessage> {
-	if (model.transport === "pi-native") {
+	if (model.transport === "pi-native" && !options?.deltaTunnel) {
 		const requestOptions = withTransportFetch(model, withInferenceSessionId(options));
 		return withProviderInFlightLimitResult(model, requestOptions, () =>
 			completePiNative(model, context, requestOptions),
@@ -1519,10 +1558,9 @@ function resolveGoogleThinkingOff<TApi extends Api>(model: Model<TApi>): NonNull
 const castApi = <TApi extends Api>(api: OptionsForApi<TApi>): OptionsForApi<Api> => api as OptionsForApi<Api>;
 
 /**
- * Mandatory-reasoning models (`thinking.requiresEffort`) cannot honor
- * thinking-off requests. Omitted reasoning uses the model's declared default
- * when available, while explicit off requests and models without a default
- * clamp to the lowest supported effort.
+ * Mandatory-reasoning endpoints (`thinking.requiresEffort`) reject disabled
+ * or omitted thinking ("Reasoning is mandatory for this endpoint and cannot
+ * be disabled") — clamp to the lowest supported effort instead.
  * `suppressWhenOff` models handle off provider-side via explicit wire
  * suppression. Collapsed pairs interplay: pair derivation strips member
  * flags (off routes to a bare SKU that CAN disable), while identity backfill
@@ -1533,29 +1571,17 @@ function normalizeMandatoryReasoningOptions<TApi extends Api>(
 	model: Model<TApi>,
 	options?: SimpleStreamOptions,
 ): SimpleStreamOptions | undefined {
-	const explicitlyDisabled = options?.disableReasoning === true || options?.forceReasoningOff === true;
-	const defaultLevel = model.thinking?.defaultLevel;
 	if (
 		!model.reasoning ||
 		!model.thinking?.requiresEffort ||
 		model.thinking.suppressWhenOff ||
-		(options?.reasoning !== undefined && !explicitlyDisabled)
+		(options?.reasoning !== undefined && !options.disableReasoning && !options.forceReasoningOff)
 	) {
 		return options;
 	}
 	const floor = defaultSupportedEffort(model);
 	if (floor === undefined) return options;
-	const dropsThinkingWhenReasoningEffort =
-		model.compat !== undefined &&
-		"dropThinkingWhenReasoningEffort" in model.compat &&
-		model.compat.dropThinkingWhenReasoningEffort === true;
-	// GLM-5.3's OpenAI-compatible endpoints advertise `defaultLevel: max` for
-	// the UI, but omitted wire effort must still start at the lowest tier. The
-	// compat policy's drop-thinking marker identifies this mandatory low/high/max
-	// dialect without changing defaults for models that rely on their declared
-	// level (for example Grok).
-	const effort = explicitlyDisabled || dropsThinkingWhenReasoningEffort ? floor : (defaultLevel ?? floor);
-	return { ...options, reasoning: effort, disableReasoning: undefined, forceReasoningOff: undefined };
+	return { ...options, reasoning: floor, disableReasoning: undefined, forceReasoningOff: undefined };
 }
 
 /**
@@ -1609,6 +1635,84 @@ function assertExplicitOpenAIResponsesPromptCacheSupport<TApi extends Api>(
 	);
 }
 
+/**
+ * Shared GenerateContent option mapping for the Gemini API and Vertex.
+ * Every branch forwards `serviceTier`.
+ */
+function mapGoogleGenerateContentOptions<TApi extends "google-generative-ai" | "google-vertex">(
+	model: Model<TApi>,
+	base: StreamOptions,
+	options: SimpleStreamOptions | undefined,
+): OptionsForApi<Api> {
+	// Concrete API: a generic TApi makes OptionsForApi collapse to StreamOptions,
+	// which has no serviceTier, and the excess-property check rejects the field.
+	const thinkingOff = (): OptionsForApi<Api> =>
+		castApi<"google-generative-ai">({
+			...base,
+			serviceTier: options?.serviceTier,
+			thinking: resolveGoogleThinkingOff(model),
+			toolChoice: mapGoogleToolChoice(options?.toolChoice),
+			cachedContent: options?.cachedContent,
+			useInteractionsApi: options?.useInteractionsApi,
+		});
+	const reasoning = options?.reasoning;
+	if (!reasoning || !model.reasoning || options?.disableReasoning || options?.forceReasoningOff) {
+		return thinkingOff();
+	}
+
+	const effort = standardEffort(requireSupportedEffort(model, reasoning));
+	const budgetModel = model as Model<"google-generative-ai">;
+
+	// Gemini 3+ models use thinkingLevel exclusively instead of thinkingBudget.
+	// https://ai.google.dev/gemini-api/docs/thinking#set-budget
+	if (model.thinking?.mode === "google-level") {
+		return castApi<"google-generative-ai">({
+			...base,
+			// Caller's maxTokens is desired output; Gemini counts thinking against the cap.
+			maxTokens: googleMaxOutputTokens(
+				base.maxTokens,
+				model,
+				googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
+			),
+			serviceTier: options?.serviceTier,
+			thinking: {
+				enabled: true,
+				level: mapEffortToGoogleThinkingLevel(effort, model),
+			},
+			hideThinkingSummary: options?.hideThinkingSummary,
+			toolChoice: mapGoogleToolChoice(options?.toolChoice),
+			cachedContent: options?.cachedContent,
+			useInteractionsApi: options?.useInteractionsApi,
+		});
+	}
+
+	const requestedBudget = getGoogleBudget(budgetModel, effort, options?.thinkingBudgets);
+	const maxTokens = googleMaxOutputTokens(
+		base.maxTokens,
+		model,
+		requestedBudget > 0 ? requestedBudget : googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
+	);
+	let budgetTokens = requestedBudget;
+	// If not enough room for thinking + output, reduce thinking budget.
+	if (requestedBudget > 0 && maxTokens !== undefined && maxTokens <= requestedBudget) {
+		budgetTokens = maxTokens - MIN_OUTPUT_TOKENS;
+		if (budgetTokens <= 0) return thinkingOff();
+	}
+	return castApi<"google-generative-ai">({
+		...base,
+		maxTokens,
+		serviceTier: options?.serviceTier,
+		thinking: {
+			enabled: true,
+			budgetTokens,
+		},
+		hideThinkingSummary: options?.hideThinkingSummary,
+		toolChoice: mapGoogleToolChoice(options?.toolChoice),
+		cachedContent: options?.cachedContent,
+		useInteractionsApi: options?.useInteractionsApi,
+	});
+}
+
 function mapOptionsForApi<TApi extends Api>(
 	model: Model<TApi>,
 	rawOptions?: SimpleStreamOptions,
@@ -1624,9 +1728,14 @@ function mapOptionsForApi<TApi extends Api>(
 		minP: options?.minP,
 		presencePenalty: options?.presencePenalty,
 		repetitionPenalty: options?.repetitionPenalty,
+		doses: options?.doses,
 		stopSequences: options?.stopSequences,
 		frequencyPenalty: options?.frequencyPenalty,
-		maxTokens: options?.maxTokens ?? model.maxTokens ?? undefined,
+		// Responses rejects smaller caps, including when selected through OpenRouter.
+		maxTokens:
+			options?.cacheReplay && isOpenAIResponsesPromptCacheSurface(model)
+				? 16
+				: (options?.maxTokens ?? model.maxTokens ?? undefined),
 		signal: options?.signal,
 		maxHttpAttempts: options?.maxHttpAttempts,
 		apiKey: apiKey ?? (typeof options?.apiKey === "string" ? options.apiKey : undefined),
@@ -1640,11 +1749,14 @@ function mapOptionsForApi<TApi extends Api>(
 		taskBudget: options?.taskBudget,
 		sessionId: options?.sessionId,
 		promptCacheKey: options?.promptCacheKey,
+		cacheAffinitySessionId: options?.cacheAffinitySessionId,
 		streamFirstEventTimeoutMs: options?.streamFirstEventTimeoutMs,
 		streamIdleTimeoutMs: options?.streamIdleTimeoutMs,
 		codexSseMaxAttempts: options?.codexSseMaxAttempts,
 		providerSessionState: options?.providerSessionState,
 		parentSessionId: options?.parentSessionId,
+		cursorRole: options?.cursorRole,
+		parentProviderSessionState: options?.parentProviderSessionState,
 		statefulResponses: options?.statefulResponses,
 		minimizeEffort: options?.minimizeEffort,
 		liveSteering: options?.liveSteering,
@@ -1654,6 +1766,7 @@ function mapOptionsForApi<TApi extends Api>(
 		onResponse: options?.onResponse,
 		onSseEvent: options?.onSseEvent,
 		onProviderRetry: options?.onProviderRetry,
+		onProviderLatch: options?.onProviderLatch,
 		stallSignal: options?.stallSignal,
 		execHandlers: options?.execHandlers,
 		fetch: options?.fetch,
@@ -1665,9 +1778,12 @@ function mapOptionsForApi<TApi extends Api>(
 		anthropicPrefixMismatchBehavior: options?.anthropicPrefixMismatchBehavior,
 		omitDemotedReasoning: options?.omitDemotedReasoning,
 		dumpRefusals: options?.dumpRefusals,
+		textToolCalls: options?.textToolCalls,
+		textCallLacksIntent: options?.textCallLacksIntent,
 		anthropicCompaction: options?.anthropicCompaction,
 		anthropicSlowMode: options?.anthropicSlowMode,
 		anthropicCacheKeepalive: options?.anthropicCacheKeepalive,
+		streamFunctionCallArguments: options?.streamFunctionCallArguments,
 		userProfileId: options?.userProfileId,
 		prewarm: options?.prewarm,
 		...simpleProviderOptions,
@@ -1727,7 +1843,7 @@ function mapOptionsForApi<TApi extends Api>(
 			if (thinkingMode === "anthropic-adaptive") {
 				return castApi<"anthropic-messages">({
 					...base,
-					maxTokens: maxTokensWithThinking,
+					maxTokens: options.cacheReplay ? base.maxTokens : maxTokensWithThinking,
 					requestModelId: resolveWireModelId(model, reasoning),
 					thinkingEnabled: true,
 					effort,
@@ -1797,6 +1913,7 @@ function mapOptionsForApi<TApi extends Api>(
 		case "bedrock-converse-stream": {
 			const bedrockBase: BedrockOptions = {
 				...base,
+				estimatedPromptTokens: options?.estimatedPromptTokens,
 				// Explicit reasoning-off must fold here like the anthropic-messages
 				// branch: the provider gates thinking only on `reasoning`, and the
 				// budget path below must not inflate a capped request for thinking
@@ -1817,6 +1934,7 @@ function mapOptionsForApi<TApi extends Api>(
 			// wants, so add the effort's budget on top. Uncapped requests keep the
 			// provider default.
 			if (model.thinking?.mode === "anthropic-adaptive") {
+				if (options?.cacheReplay) return castApi<"bedrock-converse-stream">(bedrockBase);
 				const reasoning = bedrockBase.reasoning;
 				const budget = reasoning
 					? (options?.thinkingBudgets?.[reasoning] ?? BEDROCK_CLAUDE_THINKING[reasoning])
@@ -1943,140 +2061,10 @@ function mapOptionsForApi<TApi extends Api>(
 				forceReasoningOff: options?.forceReasoningOff,
 			});
 
-		case "google-generative-ai": {
-			// Explicitly disable thinking when reasoning is absent, unsupported, or
-			// replaced by the caller's external scratchpad. Gemini defaults thinking on.
-			const reasoning = options?.reasoning;
-			const thinkingOff = () =>
-				castApi<"google-generative-ai">({
-					...base,
-					serviceTier: options?.serviceTier,
-					thinking: resolveGoogleThinkingOff(model),
-					toolChoice: mapGoogleToolChoice(options?.toolChoice),
-					cachedContent: options?.cachedContent,
-					useInteractionsApi: options?.useInteractionsApi,
-				});
-			if (!reasoning || !model.reasoning || options?.disableReasoning || options?.forceReasoningOff) {
-				return thinkingOff();
-			}
-
-			const googleModel = model as Model<"google-generative-ai">;
-			const effort = standardEffort(requireSupportedEffort(googleModel, reasoning));
-
-			// Gemini 3+ models use thinkingLevel exclusively instead of thinkingBudget.
-			// https://ai.google.dev/gemini-api/docs/thinking#set-budget
-			if (googleModel.thinking?.mode === "google-level") {
-				return castApi<"google-generative-ai">({
-					...base,
-					// Caller's maxTokens is desired output; Gemini counts thinking against the cap.
-					maxTokens: googleMaxOutputTokens(
-						base.maxTokens,
-						model,
-						googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
-					),
-					serviceTier: options?.serviceTier,
-					thinking: {
-						enabled: true,
-						level: mapEffortToGoogleThinkingLevel(effort, googleModel),
-					},
-					hideThinkingSummary: options?.hideThinkingSummary,
-					toolChoice: mapGoogleToolChoice(options?.toolChoice),
-					cachedContent: options?.cachedContent,
-					useInteractionsApi: options?.useInteractionsApi,
-				});
-			}
-
-			const requestedBudget = getGoogleBudget(googleModel, effort, options?.thinkingBudgets);
-			const maxTokens = googleMaxOutputTokens(
-				base.maxTokens,
-				model,
-				requestedBudget > 0 ? requestedBudget : googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
-			);
-			let budgetTokens = requestedBudget;
-			// If not enough room for thinking + output, reduce thinking budget.
-			if (requestedBudget > 0 && maxTokens !== undefined && maxTokens <= requestedBudget) {
-				budgetTokens = maxTokens - MIN_OUTPUT_TOKENS;
-				if (budgetTokens <= 0) return thinkingOff();
-			}
-			return castApi<"google-generative-ai">({
-				...base,
-				maxTokens,
-				thinking: {
-					enabled: true,
-					budgetTokens,
-				},
-				hideThinkingSummary: options?.hideThinkingSummary,
-				toolChoice: mapGoogleToolChoice(options?.toolChoice),
-				cachedContent: options?.cachedContent,
-				useInteractionsApi: options?.useInteractionsApi,
-			});
-		}
-
-		case "google-vertex": {
-			// Explicitly disable thinking when reasoning is absent, unsupported, or
-			// replaced by the caller's external scratchpad.
-			const reasoning = options?.reasoning;
-			const thinkingOff = () =>
-				castApi<"google-vertex">({
-					...base,
-					serviceTier: options?.serviceTier,
-					thinking: resolveGoogleThinkingOff(model),
-					toolChoice: mapGoogleToolChoice(options?.toolChoice),
-					cachedContent: options?.cachedContent,
-				});
-			if (!reasoning || !model.reasoning || options?.disableReasoning || options?.forceReasoningOff) {
-				return thinkingOff();
-			}
-
-			const vertexModel = model as Model<"google-vertex">;
-			const effort = standardEffort(requireSupportedEffort(vertexModel, reasoning));
-			const geminiModel = vertexModel as unknown as Model<"google-generative-ai">;
-
-			if (geminiModel.thinking?.mode === "google-level") {
-				return castApi<"google-vertex">({
-					...base,
-					// Caller's maxTokens is desired output; Gemini counts thinking against the cap.
-					maxTokens: googleMaxOutputTokens(
-						base.maxTokens,
-						model,
-						googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
-					),
-					serviceTier: options?.serviceTier,
-					thinking: {
-						enabled: true,
-						level: mapEffortToGoogleThinkingLevel(effort, model),
-					},
-					hideThinkingSummary: options?.hideThinkingSummary,
-					toolChoice: mapGoogleToolChoice(options?.toolChoice),
-					cachedContent: options?.cachedContent,
-				});
-			}
-
-			const requestedBudget = getGoogleBudget(geminiModel, effort, options?.thinkingBudgets);
-			const maxTokens = googleMaxOutputTokens(
-				base.maxTokens,
-				model,
-				requestedBudget > 0 ? requestedBudget : googleThinkingHeadroom(model, effort, options?.thinkingBudgets),
-			);
-			let budgetTokens = requestedBudget;
-			// If not enough room for thinking + output, reduce thinking budget.
-			if (requestedBudget > 0 && maxTokens !== undefined && maxTokens <= requestedBudget) {
-				budgetTokens = maxTokens - MIN_OUTPUT_TOKENS;
-				if (budgetTokens <= 0) return thinkingOff();
-			}
-			return castApi<"google-vertex">({
-				...base,
-				maxTokens,
-				serviceTier: options?.serviceTier,
-				thinking: {
-					enabled: true,
-					budgetTokens,
-				},
-				hideThinkingSummary: options?.hideThinkingSummary,
-				toolChoice: mapGoogleToolChoice(options?.toolChoice),
-				cachedContent: options?.cachedContent,
-			});
-		}
+		case "google-generative-ai":
+			return mapGoogleGenerateContentOptions(model as Model<"google-generative-ai">, base, options);
+		case "google-vertex":
+			return mapGoogleGenerateContentOptions(model as Model<"google-vertex">, base, options);
 
 		case "google-interactions": {
 			// Gemini cannot turn thinking off; reasoning-off maps to the model's lowest
@@ -2101,7 +2089,8 @@ function mapOptionsForApi<TApi extends Api>(
 			return castApi<"ollama-chat">({
 				...base,
 				reasoning: resolveOpenAiReasoningEffort(model, options),
-				disableReasoning: options?.disableReasoning,
+				// OllamaChatOptions has no forceReasoningOff; fold it so think is false.
+				disableReasoning: options?.disableReasoning || options?.forceReasoningOff,
 				toolChoice: options?.toolChoice,
 			});
 
@@ -2131,27 +2120,6 @@ function mapOptionsForApi<TApi extends Api>(
 			});
 		}
 
-		case "factory-droid-agent": {
-			const factoryModel = model as Model<"factory-droid-agent">;
-			const reasoning =
-				options?.reasoning && !options.disableReasoning && !options.forceReasoningOff
-					? requireSupportedEffort(factoryModel, options.reasoning)
-					: undefined;
-			return castApi<"factory-droid-agent">({
-				...base,
-				// The wrapper resolves native defaults for the selected OAuth
-				// account; do not turn the discovery scope's cap into a caller cap.
-				maxTokens: options?.maxTokens,
-				reasoning,
-				disableReasoning: options?.disableReasoning || options?.forceReasoningOff,
-				disableServerSideFallback: options?.disableServerSideFallback,
-				hideThinkingSummary: options?.hideThinkingSummary,
-				textVerbosity: options?.textVerbosity,
-				serviceTier: options?.serviceTier,
-				toolChoice: options?.toolChoice,
-			});
-		}
-
 		case "gitlab-duo-agent":
 			return castApi<"gitlab-duo-agent">({
 				...base,
@@ -2167,7 +2135,10 @@ function mapOptionsForApi<TApi extends Api>(
 			});
 		case "devin-agent": {
 			const devinModel = model as Model<"devin-agent">;
-			const effort = options?.disableReasoning ? undefined : resolveOpenAiReasoningEffort(devinModel, options);
+			const effort =
+				options?.disableReasoning || options?.forceReasoningOff
+					? undefined
+					: resolveOpenAiReasoningEffort(devinModel, options);
 			return castApi<"devin-agent">({
 				...base,
 				chatModelUid: resolveWireModelId(devinModel, effort),
@@ -2180,7 +2151,7 @@ function mapOptionsForApi<TApi extends Api>(
 				options?.reasoning && !options.disableReasoning && !options.forceReasoningOff && agyModel.reasoning
 					? standardEffort(requireSupportedEffort(agyModel, options.reasoning))
 					: undefined;
-			return castApi<"antigravity-acp">({ ...base, cwd: options?.cwd, reasoning });
+			return castApi<"antigravity-acp">({ ...base, cwd: options?.cwd, reasoning, oneOff: options?.oneOff });
 		}
 		default:
 			throw new AIError.ConfigurationError(`Unhandled API in mapOptionsForApi: ${model.api}`);

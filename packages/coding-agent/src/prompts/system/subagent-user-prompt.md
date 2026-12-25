@@ -1,5 +1,4 @@
 Complete the assignment below. Treat it as a contract:
-
 - `# Target` is your scope boundary: work outside it is PROHIBITED unless the assignment explicitly allows it.
 - `# Change` is the implementation the orchestrator already decided. Deviate only for cause, and report the deviation explicitly.
 - `# Acceptance` items are your exit conditions: satisfy and verify EACH one; carry the evidence into your result.

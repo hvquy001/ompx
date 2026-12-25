@@ -29,7 +29,12 @@ import { type FileSnapshot, readSnapshot } from "../commit/selective/journal";
 import { createFileRecorder, formatResultPath, resultSnapshotPath } from "./file-recorder";
 import { formatGroupedFiles } from "./grouped-file-output";
 
-import { relativeSearchResultPath, resolveTargetResultPath, resolveToolSearchScope } from "./path-utils";
+import {
+	expandDelimitedPathEntries,
+	relativeSearchResultPath,
+	resolveTargetResultPath,
+	resolveToolSearchScope,
+} from "./path-utils";
 import { capParseErrors, formatCodeFrameLine, formatParseErrors, toPathList } from "../utils/render-utils";
 import { formatCount } from "@oh-my-pi/pi-utils";
 import { PREVIEW_PENDING_NOTICE, queueResolveHandler } from "./resolve";
@@ -289,7 +294,7 @@ export class AstEditTool implements AgentTool<typeof astEditSchema, AstEditToolD
 			const tier = resolveToolTier(this, params);
 			const urlFilesystem = new InternalUrlFilesystem({ context: resolveContext, tier });
 			const scope = await resolveToolSearchScope({
-				rawPaths: astEditPathList(params),
+				rawPaths: await expandDelimitedPathEntries(astEditPathList(params), this.session.cwd),
 				cwd: this.session.cwd,
 				internalUrlAction: "rewrite",
 				filesystem: urlFilesystem,

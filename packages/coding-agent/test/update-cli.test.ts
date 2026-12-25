@@ -44,7 +44,7 @@ import {
 	verifyInstalledVersion,
 } from "@oh-my-pi/pi-coding-agent/cli/update-cli";
 import Update from "@oh-my-pi/pi-coding-agent/commands/update";
-import { $which, APP_NAME, removeWithRetries } from "@oh-my-pi/pi-utils";
+import { $which, APP_NAME, ptree, removeWithRetries } from "@oh-my-pi/pi-utils";
 import type { CliConfig } from "@oh-my-pi/pi-utils/cli";
 
 const miseBinary = Bun.env.MISE_BIN ?? $which("mise");
@@ -148,7 +148,7 @@ async function miseHonorsReleaseAge(binary: string): Promise<boolean> {
 		await Bun.write(path.join(root, "mise.toml"), miseFixtureConfig(fixture.url));
 		const blocked = await run(["upgrade", "github:hvquy001/ompx", "--bump", "--dry-run"]);
 		if (blocked.includes(MISE_FIXTURE_RECENT)) return false;
-		const allowed = await run([...buildMiseUpgradeArgs(), "--dry-run"]);
+		const allowed = await run([...buildMiseUpgradeArgs("github:hvquy001/ompx"), "--dry-run"]);
 		return allowed.includes(MISE_FIXTURE_RECENT);
 	} finally {
 		fixture.stop();
@@ -661,26 +661,6 @@ describe("update-cli install target detection", () => {
 
 		expect(method).toBe("brew");
 	});
-
-	it("uses mise update when prioritized ompx is in an active mise bin path", () => {
-		const method = resolveUpdateMethodForTest(
-			"/Users/test/.local/share/mise/installs/github-hvquy001-ompx/latest/bin/ompx",
-			undefined,
-			{
-				miseBinDirs: ["/Users/test/.local/share/mise/installs/github-hvquy001-ompx/latest/bin"],
-			},
-		);
-
-		expect(method).toBe("mise");
-	});
-
-	it("uses mise update when prioritized ompx is a mise shim", () => {
-		const method = resolveUpdateMethodForTest("/Users/test/.local/share/mise/shims/ompx", undefined, {
-			miseDataDir: "/Users/test/.local/share/mise",
-		});
-
-		expect(method).toBe("mise");
-	});
 });
 describe("update-cli bun install command", () => {
 	it("pins the official registry and natives packages in compatibility helper args", () => {
@@ -694,13 +674,27 @@ describe("update-cli bun install command", () => {
 	it("keeps OMPx Homebrew and mise update targets", () => {
 		expect(buildHomebrewUpdateArgs(false)).toEqual(["upgrade", "hvquy001/ompx/ompx"]);
 		expect(buildHomebrewUpdateArgs(true)).toEqual(["reinstall", "hvquy001/ompx/ompx"]);
-		expect(buildMiseUpgradeArgs()).toEqual(["upgrade", "github:hvquy001/ompx", "--bump", "--before", "0s"]);
-		expect(buildMiseUpgradeArgs(false)).toEqual(["upgrade", "github:hvquy001/ompx", "--bump"]);
+		expect(buildMiseUpgradeArgs("github:hvquy001/ompx")).toEqual([
+			"upgrade",
+			"github:hvquy001/ompx",
+			"--bump",
+			"--before",
+			"0s",
+		]);
+		expect(buildMiseUpgradeArgs("github:hvquy001/ompx", false)).toEqual([
+			"upgrade",
+			"github:hvquy001/ompx",
+			"--bump",
+		]);
 		expect(buildMiseUpdateEnv({ PATH: "/bin", MISE_MINIMUM_RELEASE_AGE: "24h" })).toEqual({
 			PATH: "/bin",
 			MISE_MINIMUM_RELEASE_AGE: "0s",
 		});
-		expect(buildMiseForceInstallArgs("1.7.1")).toEqual(["install", "--force", "github:hvquy001/ompx@1.7.1"]);
+		expect(buildMiseForceInstallArgs("github:hvquy001/ompx", "1.7.1")).toEqual([
+			"install",
+			"--force",
+			"github:hvquy001/ompx@1.7.1",
+		]);
 	});
 
 	it("suppresses automatic cleanup during macOS Homebrew self-updates without changing the caller's environment", async () => {
@@ -738,7 +732,7 @@ describe("update-cli bun install command", () => {
 				const blocked = await run(["upgrade", "github:hvquy001/ompx", "--bump", "--dry-run"]);
 				expect(blocked).not.toContain(`Would install ${MISE_FIXTURE_RECENT}`);
 
-				const allowed = await run([...buildMiseUpgradeArgs(), "--dry-run"]);
+				const allowed = await run([...buildMiseUpgradeArgs("github:hvquy001/ompx"), "--dry-run"]);
 				expect(allowed).toContain(`Would install ${MISE_FIXTURE_RECENT}`);
 			} finally {
 				fixture.stop();
@@ -990,6 +984,31 @@ esac
 		await cleanup(brew);
 		expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
 	});
+
+	it.skipIf(process.platform === "win32")(
+		"reads past lsof's stat warnings for other mounts, but retains kegs on the warned mount",
+		async () => {
+			const { rack, brew } = await fixture();
+			// An unreachable Time Machine share makes lsof print this on every query.
+			let mount = await fs.realpath(rack);
+			const exec = ptree.exec;
+			vi.spyOn(ptree, "exec").mockImplementation((cmd, opts) =>
+				cmd[0] === "/usr/sbin/lsof"
+					? Promise.resolve({
+							stdout: "",
+							stderr: `lsof: WARNING: can't stat() smbfs file system ${mount}\n      Output information may be incomplete.\n      assuming "dev=36000151" from mount table\n`,
+							exitCode: 1,
+							ok: false,
+						})
+					: exec(cmd, opts),
+			);
+			await cleanup(brew);
+			expect((await fs.readdir(rack)).sort()).toEqual(allKegs);
+			mount = "/Volumes/.timemachine/nas/TimeMachine";
+			await cleanup(brew);
+			expect((await fs.readdir(rack)).sort()).toEqual([linked]);
+		},
+	);
 
 	it.skipIf(noLsof)("retains all older kegs when the inventory changes during the probes", async () => {
 		const { root, rack, brew } = await fixture();

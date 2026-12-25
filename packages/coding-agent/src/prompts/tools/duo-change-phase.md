@@ -1,7 +1,6 @@
 Move the duo session into another work phase, so that phase's configured model takes the main stream.
 
 Call this tool when the shape of the work changed:
-
 - `preplanning` — open a fresh request by brainstorming the idea, understanding what the user actually needs, and scouting the relevant code before committing to a plan.
 - `planning` — the idea is understood; produce the plan, resolve its open questions, and lock it.
 - `implementing` — write the code, wire the feature, apply the plan.

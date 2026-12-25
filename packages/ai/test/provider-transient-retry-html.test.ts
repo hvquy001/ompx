@@ -77,6 +77,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const stream = streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		});
 		const { starts } = await drain(stream);
@@ -96,6 +97,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const result = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 
@@ -121,6 +123,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const result = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 
@@ -132,6 +135,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const result429 = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch: fetch429,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 		expect(fetch429.calls()).toBe(1);
@@ -143,6 +147,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const result = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 
@@ -200,6 +205,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const stream = streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		});
 		const { starts } = await drain(stream);
@@ -220,6 +226,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const result = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 
@@ -238,6 +245,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const recovered = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch: recoveringFetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 		expect(recoveringFetch.calls()).toBe(2);
@@ -250,6 +258,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const exhausted = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch: failingFetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 		expect(failingFetch.calls()).toBe(2);
@@ -274,6 +283,7 @@ describe("HTTP 524, HTML error stripping, MALFORMED_RESPONSE, and ECONNRESET han
 		const googleResult = await streamGoogle(googleModel, googleContext, {
 			apiKey: "k",
 			fetch: googleFetch,
+			useInteractionsApi: false,
 			providerRetryWait: noWait,
 		}).result();
 		expect(googleFetch.calls()).toBe(2);

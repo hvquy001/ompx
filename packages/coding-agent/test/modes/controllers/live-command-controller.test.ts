@@ -4,16 +4,15 @@ import { PowerAssertion } from "@oh-my-pi/pi-natives";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ExtensionLiveStartOptions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { LiveSessionController, type LiveSessionControllerOptions } from "@oh-my-pi/pi-coding-agent/live/controller";
-import type { LiveServerEvent } from "@oh-my-pi/pi-coding-agent/live/protocol";
-import type { LiveAgentEndpoint, LiveAgentIdentity, LiveMediaEndpoint } from "@oh-my-pi/pi-coding-agent/live/endpoints";
-import { LocalAgentEndpoint } from "@oh-my-pi/pi-coding-agent/live/local-endpoints";
+import { LIVE_MODEL, type LiveServerEvent } from "@oh-my-pi/pi-coding-agent/live/protocol";
+import { cfgLiveModel, cfgLiveProvider } from "@oh-my-pi/pi-coding-agent/live/settings";
+import * as liveTransport from "@oh-my-pi/pi-coding-agent/live/transport";
 import type { LiveTransportOptions } from "@oh-my-pi/pi-coding-agent/live/transport";
 import { LiveCommandController } from "@oh-my-pi/pi-coding-agent/modes/controllers/live-command-controller";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session-events";
 import { type OverlayHandle, Shell } from "@oh-my-pi/pi-coding-agent/ui/shell/index";
-import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
+import { type JSXNode, resolveChildren, signal } from "@oh-my-pi/pi-tui";
 import { keyEvent } from "../../helpers/input-harness";
 
 /** Fake InteractiveModeContext on a real shell, recording every dialog mounted in the composer's place. */
@@ -24,11 +23,7 @@ function createContext(settings: Record<string, unknown> = {}) {
 		shell,
 		settings: Settings.isolated({ "live.voice": "vale", ...settings }),
 		keybindings: { keysFor: vi.fn(() => ["ctrl+l"]) },
-		session: {
-			sessionId: "live-command-test",
-			subscribe: vi.fn(() => vi.fn()),
-			modelRegistry: { authStorage: {} },
-		},
+		session: {},
 		extractAssistantText: vi.fn(() => ""),
 		showEditorAreaDialog: (factory: () => JSXNode) => {
 			const handle = shell.overlays.show(factory);
@@ -36,6 +31,7 @@ function createContext(settings: Record<string, unknown> = {}) {
 			return handle;
 		},
 		showError: vi.fn(),
+		present: vi.fn(),
 		presentAssistant: vi.fn(),
 	} as unknown as InteractiveModeContext;
 	return { ctx, shell, dialogs };
@@ -90,6 +86,49 @@ describe("LiveCommandController", () => {
 		// `active` clears once #finish's fire-and-forget settling promise does.
 		await drainUntil(() => !controller.active);
 		expect(controller.active).toBe(false);
+	});
+
+	it("moves the call to a picked voice model, keeping a refused pick out of the session's settings", async () => {
+		const { ctx, shell, dialogs } = createContext();
+		const authStorage = {
+			credentials: { hasOAuth: () => true, get: () => undefined },
+			keys: { source: () => "login" },
+		};
+		const showStatus = vi.fn();
+		Object.assign(ctx, { session: { modelRegistry: { authStorage } }, showStatus });
+		const switchModel = vi.fn(async (_model: string) => {});
+		const controller = new LiveCommandController(ctx, options => {
+			const session = new LiveSessionController(options);
+			vi.spyOn(session, "start").mockImplementation(async () => options.callbacks.onVoiceModel?.(LIVE_MODEL));
+			vi.spyOn(session, "stop").mockResolvedValue();
+			vi.spyOn(session, "voiceModel", "get").mockReturnValue(LIVE_MODEL);
+			vi.spyOn(session, "route", "get").mockReturnValue({ kind: "host" });
+			vi.spyOn(session, "switchModel").mockImplementation(switchModel);
+			return session;
+		});
+		await controller.handleCommand();
+		const { node } = dialogs[0]!;
+		const pick = async (model: string) => {
+			expect(node.handlers.onKey?.(keyEvent("m"))).toBe(true);
+			expect(shell.focused()?.kind).toBe("picker");
+			shell.focused()?.handlers.onActivate?.(model, { type: "activate", key: "", item: model });
+		};
+
+		switchModel.mockRejectedValueOnce(new Error("not on this route"));
+		await pick("xai/grok-voice-3.0");
+		await drainUntil(() => vi.mocked(ctx.showError).mock.calls.length > 0);
+		expect(ctx.showError).toHaveBeenCalledWith("not on this route");
+		expect(cfgLiveProvider.get(ctx.settings)).toBe("auto");
+		expect(controller.active).toBe(true);
+
+		await pick("xai/grok-voice-3.0");
+		await drainUntil(() => showStatus.mock.calls.length > 0);
+		expect(switchModel).toHaveBeenLastCalledWith("xai/grok-voice-3.0");
+		expect([cfgLiveProvider.get(ctx.settings), cfgLiveModel.get(ctx.settings)]).toEqual([
+			"stencil",
+			"xai/grok-voice-3.0",
+		]);
+		await controller.stop();
 	});
 
 	it("gives an extension session its SDP answer, its events, and one end when `/live` stops it", async () => {
@@ -159,7 +198,7 @@ describe("LiveCommandController", () => {
 		expect(controller.active).toBe(true);
 	});
 
-	it("presents the spoken reply in the accent tone", async () => {
+	it("settles the finished spoken reply with its complete text", async () => {
 		const { ctx } = createContext();
 		const view = { message: signal(undefined), transient: signal(false), finalized: signal(false) };
 		const present = vi.fn((..._args: Parameters<InteractiveModeContext["presentAssistant"]>) => view);
@@ -171,10 +210,37 @@ describe("LiveCommandController", () => {
 		try {
 			await controller.handleCommand();
 			expect(present).toHaveBeenCalledTimes(1);
-			const [message, options] = present.mock.calls[0]!;
+			const [message] = present.mock.calls[0]!;
 			expect(message?.content).toEqual([{ type: "text", text: "Hello there" }]);
-			expect(options).toEqual({ tone: "accent" });
 			expect(view.finalized()).toBe(true);
+		} finally {
+			await controller.stop();
+		}
+	});
+
+	it("shows the user's finished spoken turn above the reply still streaming to it", async () => {
+		const { ctx } = createContext();
+		const block = { id: "reply" };
+		const view = { block, message: signal(undefined), transient: signal(false), finalized: signal(false) };
+		Object.assign(ctx, { presentAssistant: vi.fn(() => view) });
+		const present = vi.fn((..._args: Parameters<InteractiveModeContext["present"]>) => block);
+		Object.assign(ctx, { present });
+		const { controller } = stubbed(ctx, () => ({
+			start: async options => {
+				options.callbacks.onTranscript({ role: "user", turn: 1, text: "Keep the", final: false });
+				options.callbacks.onTranscript({ role: "assistant", turn: 1, text: "Got it,", final: false });
+				options.callbacks.onTranscript({ role: "user", turn: 1, text: "Keep the custom kvd", final: true });
+			},
+		}));
+		try {
+			await controller.handleCommand();
+			// The partial stays in the visualizer; only the final turn becomes a row.
+			expect(present).toHaveBeenCalledTimes(1);
+			const [factory, options] = present.mock.calls[0]!;
+			expect<unknown>(options?.before).toBe(block);
+			const [row] = resolveChildren(factory())();
+			const body = row?.children().find(child => child.kind === "text");
+			expect(body?.props()).toMatchObject({ spans: [{ t: "Keep the custom kvd" }] });
 		} finally {
 			await controller.stop();
 		}
@@ -232,49 +298,35 @@ describe("LiveCommandController", () => {
 	});
 });
 
-/** Fake endpoints for a controller whose peer is caller-owned (`sdpOffer`); no device is opened. */
-function createEndpoints(): {
-	media: LiveMediaEndpoint;
-	agent: LiveAgentEndpoint;
-	identity: LiveAgentIdentity;
-	muted: boolean[];
-	delegated: string[];
-} {
-	const muted: boolean[] = [];
-	const delegated: string[] = [];
-	const media: LiveMediaEndpoint = {
-		createOffer: async () => "v=0 offer",
-		acceptAnswer: async () => {},
-		waitForOpen: async () => {},
-		setMuted: async value => {
-			muted.push(value);
-		},
-		onOutputLevel: () => {},
-		onFailure: () => {},
-		close: async () => {},
-	};
-	const agent: LiveAgentEndpoint = {
-		startDelegation: (_id, request) => {
-			delegated.push(request);
-		},
-		onContext: () => {},
-		onDelegationEnd: () => {},
-		close: async () => {},
-	};
-	const identity: LiveAgentIdentity = { sessionId: "s1", username: "tester", firstName: "Tester", cwd: "/tmp" };
-	return { media, agent, identity, muted, delegated };
-}
-
 describe("LiveSessionController with a caller-owned peer", () => {
 	/** A started session over a stubbed transport; `server` emits server events to it. */
-	async function remotePeer(options: { onSend?: (message: object) => void } = {}) {
+	async function remotePeer(options: { onSend?: (message: object) => void; extractText?: boolean } = {}) {
 		let onEvent: ((event: LiveServerEvent) => void) | undefined;
+		// bun types a class export's spy implementation as `never`; the controller needs only a
+		// constructible stand-in, so a plain function (called with `new`) suffices.
+		const transport = vi.spyOn(liveTransport, "LiveTransport") as unknown as {
+			mockImplementation(implementation: (options: LiveTransportOptions) => object): void;
+		};
+		transport.mockImplementation(function (transportOptions: LiveTransportOptions) {
+			onEvent = transportOptions.callbacks.onEvent;
+			return {
+				connect: async () => {},
+				setMuted: async () => {},
+				send: async (message: object) => options.onSend?.(message),
+				close: async () => {},
+				sdpAnswer: "v=0 answer",
+			};
+		});
 		let emit: ((event: AgentSessionEvent) => void) | undefined;
 		const delegated: string[] = [];
 		const phases: string[] = [];
-		const { media, identity } = createEndpoints();
-		const agent = new LocalAgentEndpoint(
-			{
+		const session = new LiveSessionController({
+			session: {
+				modelRegistry: { authStorage: { credentials: { hasOAuth: () => true } } },
+				settings: Settings.isolated(),
+				sessionId: "s1",
+				messages: [],
+				sessionManager: { getSessionId: () => "s1", appendCustomEntry: () => "" },
 				subscribe: (listener: (event: AgentSessionEvent) => void) => {
 					emit = listener;
 					return () => {};
@@ -282,26 +334,13 @@ describe("LiveSessionController with a caller-owned peer", () => {
 				sendCustomMessage: async (message: { content: string }) => {
 					delegated.push(message.content);
 				},
-			} as unknown as AgentSession,
-			message => (message.content as { type: string; text?: string }[]).map(block => block.text ?? "").join(""),
-		);
-		const session = new LiveSessionController({
-			media,
-			agent,
-			identity,
-			authStorage: {} as LiveSessionControllerOptions["authStorage"],
+			} as unknown as LiveSessionControllerOptions["session"],
+			extractAssistantText: message =>
+				(message.content as { type: string; text?: string }[]).map(block => block.text ?? "").join(""),
 			sdpOffer: "v=0 offer",
-			createTransport: (transportOptions: LiveTransportOptions) => {
-				onEvent = transportOptions.callbacks.onEvent;
-				return {
-					connect: async () => {},
-					send: async (message: object) => options.onSend?.(message),
-					close: async () => {},
-					sdpAnswer: "v=0 answer",
-				};
-			},
 			callbacks: {
 				onPhase: phase => phases.push(phase),
+				onLevels: () => {},
 				onTranscript: () => {},
 				onTerminal: () => {},
 			},
@@ -315,17 +354,16 @@ describe("LiveSessionController with a caller-owned peer", () => {
 		return { session, phases, delegated, server: (event: LiveServerEvent) => onEvent!(event), delegate, emit: emit! };
 	}
 
-	it("mutes by phase and forwards the mute state to the media endpoint", () => {
+	it("mutes by phase only and reports no levels", () => {
 		const phases: string[] = [];
-		const { media, agent, identity, muted } = createEndpoints();
+		const levels: number[][] = [];
 		const session = new LiveSessionController({
-			media,
-			agent,
-			identity,
-			authStorage: {} as LiveSessionControllerOptions["authStorage"],
+			session: {} as unknown as LiveSessionControllerOptions["session"],
+			extractAssistantText: () => "",
 			sdpOffer: "v=0 offer",
 			callbacks: {
 				onPhase: phase => phases.push(phase),
+				onLevels: (input, output) => levels.push([input, output]),
 				onTranscript: () => {},
 				onTerminal: () => {},
 			},
@@ -333,7 +371,7 @@ describe("LiveSessionController with a caller-owned peer", () => {
 		session.toggleMute();
 		expect(phases.at(-1)).toBe("muted");
 		expect(session.muted).toBe(true);
-		expect(muted).toEqual([true]);
+		expect(levels).toEqual([]);
 	});
 
 	it("keeps a muted call muted when the server starts the session or delegates work", async () => {

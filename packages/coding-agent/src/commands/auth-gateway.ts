@@ -57,6 +57,14 @@ export default class AuthGateway extends Command {
 			description:
 				"For `check`: additionally probe each credential against its provider's chat-completion endpoint. Slower; consumes a tiny amount of quota per credential.",
 		}),
+		extension: Flags.string({
+			char: "e",
+			description: "Load an extension file (serve; repeatable)",
+			multiple: true,
+		}),
+		"no-extensions": Flags.boolean({
+			description: "Disable extension discovery (serve); explicit -e paths still load",
+		}),
 	};
 
 	static examples = [
@@ -72,6 +80,7 @@ export default class AuthGateway extends Command {
 		`# Rotate the gateway bearer token\n  ${APP_NAME} auth-gateway token --regenerate`,
 		`# Run on loopback without any bearer (anyone on this host can call)\n  ${APP_NAME} auth-gateway serve --no-auth`,
 		`# Also admit scoped client tokens listed in a file\n  ${APP_NAME} auth-gateway serve --clients=/etc/omp/gateway-clients.json`,
+		`# Serve without loading installed or project extensions\n  ${APP_NAME} auth-gateway serve --no-extensions`,
 		`# Show gateway token + selected credential source\n  ${APP_NAME} auth-gateway status`,
 		`# Probe each selected-source credential to see which one is producing 401s\n  ${APP_NAME} auth-gateway check`,
 		`# Same, machine-readable for scripts\n  ${APP_NAME} auth-gateway check --json`,
@@ -98,6 +107,8 @@ export default class AuthGateway extends Command {
 				verbose: flags.verbose,
 				balance: flags.balance as CredentialBalancing | undefined,
 				clients: flags.clients,
+				extensions: flags.extension,
+				noExtensions: flags["no-extensions"],
 			},
 		};
 		initTheme();

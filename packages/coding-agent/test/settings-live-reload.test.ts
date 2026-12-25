@@ -10,7 +10,7 @@ import {
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } from "./helpers/settings-test-state";
 import { cfgCompactionEnabled } from "../src/session/context-settings";
-import { cfgProviderAppendOnlyContext } from "../src/session/settings";
+import { cfgSessionWorktreeScope } from "../src/session/settings";
 
 describe("Settings live reload", () => {
 	let settingsState: SettingsTestState | undefined;
@@ -42,27 +42,27 @@ describe("Settings live reload", () => {
 
 	it("reloadFromDisk applies an external global config edit and fires only changed hooks", async () => {
 		const configPath = path.join(agentDir, "config.yml");
-		fs.writeFileSync(configPath, "provider:\n  appendOnlyContext: auto\ncompaction:\n  enabled: true\n");
+		fs.writeFileSync(configPath, "session:\n  worktreeScope: repo\ncompaction:\n  enabled: true\n");
 		activeSettings = await Settings.loadIsolated({ cwd, agentDir });
 
-		const appendOnlyEvents: string[] = [];
-		const unsubscribe = cfgProviderAppendOnlyContext.listen(activeSettings, value => {
-			appendOnlyEvents.push(value);
+		const scopeEvents: string[] = [];
+		const unsubscribe = cfgSessionWorktreeScope.listen(activeSettings, value => {
+			scopeEvents.push(value);
 		});
 		try {
-			fs.writeFileSync(configPath, "provider:\n  appendOnlyContext: off\ncompaction:\n  enabled: true\n");
+			fs.writeFileSync(configPath, "session:\n  worktreeScope: directory\ncompaction:\n  enabled: true\n");
 
 			await activeSettings.reloadFromDisk();
 
-			expect(cfgProviderAppendOnlyContext.get(activeSettings)).toBe("off");
-			expect(appendOnlyEvents).toEqual(["off"]);
+			expect(cfgSessionWorktreeScope.get(activeSettings)).toBe("directory");
+			expect(scopeEvents).toEqual(["directory"]);
 
-			appendOnlyEvents.length = 0;
-			fs.writeFileSync(configPath, "provider:\n  appendOnlyContext: off\ncompaction:\n  enabled: false\n");
+			scopeEvents.length = 0;
+			fs.writeFileSync(configPath, "session:\n  worktreeScope: directory\ncompaction:\n  enabled: false\n");
 			await activeSettings.reloadFromDisk();
 
 			expect(cfgCompactionEnabled.get(activeSettings)).toBe(false);
-			expect(appendOnlyEvents).toEqual([]);
+			expect(scopeEvents).toEqual([]);
 		} finally {
 			unsubscribe();
 		}
@@ -80,46 +80,48 @@ describe("Settings live reload", () => {
 		expect(cfgCompactionEnabled.get(activeSettings)).toBe(false);
 	});
 
-	it("reloads OpenCode project settings after an atomic rename through the watcher reload path", async () => {
-		const projectSettingsPath = path.join(cwd, "opencode.json");
-		fs.writeFileSync(projectSettingsPath, JSON.stringify({ provider: { appendOnlyContext: "auto" } }));
+	it("reloads project settings after an atomic rename through the watcher reload path", async () => {
+		const projectSettingsPath = path.join(cwd, ".omp", "settings.json");
+		fs.mkdirSync(path.dirname(projectSettingsPath), { recursive: true });
+		fs.writeFileSync(projectSettingsPath, JSON.stringify({ session: { worktreeScope: "repo" } }));
 		activeSettings = await Settings.loadIsolated({ cwd, agentDir });
 		expect(activeSettings.getProjectSettingsPaths()).toContain(path.normalize(projectSettingsPath));
 
-		const appendOnlyEvents: string[] = [];
-		const unsubscribe = cfgProviderAppendOnlyContext.listen(activeSettings, value => {
-			appendOnlyEvents.push(value);
+		const scopeEvents: string[] = [];
+		const unsubscribe = cfgSessionWorktreeScope.listen(activeSettings, value => {
+			scopeEvents.push(value);
 		});
 		try {
-			const tempConfigPath = path.join(cwd, "opencode.json.tmp");
-			fs.writeFileSync(tempConfigPath, JSON.stringify({ provider: { appendOnlyContext: "on" } }));
+			const tempConfigPath = path.join(cwd, ".omp", "settings.json.tmp");
+			fs.writeFileSync(tempConfigPath, JSON.stringify({ session: { worktreeScope: "directory" } }));
 			fs.renameSync(tempConfigPath, projectSettingsPath);
 			await activeSettings.reloadFromDisk({ source: "watcher", changedPath: projectSettingsPath });
 
-			expect(cfgProviderAppendOnlyContext.get(activeSettings)).toBe("on");
-			expect(appendOnlyEvents).toEqual(["on"]);
+			expect(cfgSessionWorktreeScope.get(activeSettings)).toBe("directory");
+			expect(scopeEvents).toEqual(["directory"]);
 		} finally {
 			unsubscribe();
 		}
 	});
 
-	it("observes an OpenCode project settings file created after watching starts", async () => {
-		const projectSettingsPath = path.join(cwd, "opencode.json");
+	it("observes a project settings file created after watching starts", async () => {
+		const projectSettingsPath = path.join(cwd, ".omp", "settings.json");
 		activeSettings = await Settings.loadIsolated({ cwd, agentDir });
 		expect(activeSettings.getProjectSettingsPaths()).not.toContain(path.normalize(projectSettingsPath));
 		activeSettings.startWatching();
 
 		const changed = Promise.withResolvers<string>();
-		const unsubscribe = cfgProviderAppendOnlyContext.listen(activeSettings, value => {
-			if (value === "on") {
+		const unsubscribe = cfgSessionWorktreeScope.listen(activeSettings, value => {
+			if (value === "directory") {
 				changed.resolve(value);
 			}
 		});
 		try {
-			fs.writeFileSync(projectSettingsPath, JSON.stringify({ provider: { appendOnlyContext: "on" } }));
+			fs.mkdirSync(path.dirname(projectSettingsPath), { recursive: true });
+			fs.writeFileSync(projectSettingsPath, JSON.stringify({ session: { worktreeScope: "directory" } }));
 
-			expect(await changed.promise).toBe("on");
-			expect(cfgProviderAppendOnlyContext.get(activeSettings)).toBe("on");
+			expect(await changed.promise).toBe("directory");
+			expect(cfgSessionWorktreeScope.get(activeSettings)).toBe("directory");
 			expect(activeSettings.getProjectSettingsPaths()).toContain(path.normalize(projectSettingsPath));
 		} finally {
 			unsubscribe();
@@ -127,23 +129,24 @@ describe("Settings live reload", () => {
 	});
 
 	it("does not drop a project settings edit when an own save is pending", async () => {
-		const projectSettingsPath = path.join(cwd, "opencode.json");
-		fs.writeFileSync(projectSettingsPath, JSON.stringify({ provider: { appendOnlyContext: "auto" } }));
+		const projectSettingsPath = path.join(cwd, ".omp", "settings.json");
+		fs.mkdirSync(path.dirname(projectSettingsPath), { recursive: true });
+		fs.writeFileSync(projectSettingsPath, JSON.stringify({ session: { worktreeScope: "repo" } }));
 		activeSettings = await Settings.loadIsolated({ cwd, agentDir });
 		activeSettings.startWatching();
 
 		const changed = Promise.withResolvers<string>();
-		const unsubscribe = cfgProviderAppendOnlyContext.listen(activeSettings, value => {
-			if (value === "on") {
+		const unsubscribe = cfgSessionWorktreeScope.listen(activeSettings, value => {
+			if (value === "directory") {
 				changed.resolve(value);
 			}
 		});
 		try {
-			fs.writeFileSync(projectSettingsPath, JSON.stringify({ provider: { appendOnlyContext: "on" } }));
+			fs.writeFileSync(projectSettingsPath, JSON.stringify({ session: { worktreeScope: "directory" } }));
 			cfgCompactionEnabled.set(activeSettings, false);
 
-			expect(await changed.promise).toBe("on");
-			expect(cfgProviderAppendOnlyContext.get(activeSettings)).toBe("on");
+			expect(await changed.promise).toBe("directory");
+			expect(cfgSessionWorktreeScope.get(activeSettings)).toBe("directory");
 			expect(cfgCompactionEnabled.get(activeSettings)).toBe(false);
 		} finally {
 			unsubscribe();
@@ -152,21 +155,21 @@ describe("Settings live reload", () => {
 
 	it("suppresses watcher reloads caused by its own debounced save", async () => {
 		const configPath = path.join(agentDir, "config.yml");
-		fs.writeFileSync(configPath, "provider:\n  appendOnlyContext: auto\n");
+		fs.writeFileSync(configPath, "session:\n  worktreeScope: repo\n");
 		activeSettings = await Settings.loadIsolated({ cwd, agentDir });
 		activeSettings.startWatching();
 
-		const appendOnlyEvents: string[] = [];
-		const unsubscribe = cfgProviderAppendOnlyContext.listen(activeSettings, value => {
-			appendOnlyEvents.push(value);
+		const scopeEvents: string[] = [];
+		const unsubscribe = cfgSessionWorktreeScope.listen(activeSettings, value => {
+			scopeEvents.push(value);
 		});
 		try {
-			cfgProviderAppendOnlyContext.set(activeSettings, "off");
+			cfgSessionWorktreeScope.set(activeSettings, "directory");
 			await activeSettings.flush();
 			await activeSettings.reloadFromDisk({ source: "watcher", changedPath: configPath });
 
-			expect(cfgProviderAppendOnlyContext.get(activeSettings)).toBe("off");
-			expect(appendOnlyEvents.filter(value => value === "off")).toEqual(["off"]);
+			expect(cfgSessionWorktreeScope.get(activeSettings)).toBe("directory");
+			expect(scopeEvents.filter(value => value === "directory")).toEqual(["directory"]);
 		} finally {
 			unsubscribe();
 		}

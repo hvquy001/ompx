@@ -3,7 +3,6 @@ Write a short activity-log recap describing what an AI coding assistant just did
 You are given the user's request, the tools the assistant used, and the assistant's final reply.
 
 Rules:
-
 - 2-3 short sentences, past tense, describing what was DONE — not what was asked.
 - At most ~60 words. Be concrete: name the files, components, commands, or symbols touched, and the outcome (e.g. what was fixed, added, or verified).
 - Plain prose only — no markdown, no bullet points, no headings, no quotes, no leading "I".

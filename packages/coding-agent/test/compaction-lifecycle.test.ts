@@ -16,7 +16,7 @@ describe("executeCompaction UI lifecycle", () => {
 		let workingAtRebuild: string | undefined | null = null;
 		const session = { compact };
 		const ctx = {
-			showWorking: vi.fn((kind: string) => {
+			showWorking: vi.fn((kind: string, _spec?: { label?: string | (() => string) }) => {
 				working = kind;
 			}),
 			clearWorking: vi.fn((kind?: string) => {
@@ -57,8 +57,11 @@ describe("executeCompaction UI lifecycle", () => {
 		expect(ctx.present).not.toHaveBeenCalled();
 		expect(ctx.showWorking).toHaveBeenCalledWith(
 			"maintenance",
-			expect.objectContaining({ label: expect.stringMatching(/Compacting…$/) }),
+			expect.objectContaining({ variant: { kind: "compaction" } }),
 		);
+		const shownSpec = ctx.showWorking.mock.calls[0]?.[1];
+		const shownLabel = typeof shownSpec?.label === "function" ? shownSpec.label() : shownSpec?.label;
+		expect(shownLabel).toMatch(/Compacting…$/);
 		expect(working()).toBeUndefined();
 		expect(ctx.showError).toHaveBeenCalledWith(expect.stringMatching(/Compaction cancelled$/));
 		expect(ctx.rebuildChatFromMessages).not.toHaveBeenCalled();

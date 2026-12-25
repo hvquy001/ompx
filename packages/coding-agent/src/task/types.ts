@@ -102,6 +102,7 @@ export const taskItemSchema = type({
 	"outputSchema?": outputSchemaInputSchema,
 	"schemaMode?": '"permissive" | "strict"',
 	"tools?": "string[]",
+	"wake?": '"each" | "all"',
 	"+": "delete",
 });
 const taskItemSchemaIsolated = type({
@@ -115,6 +116,7 @@ const taskItemSchemaIsolated = type({
 	"isolated?": "boolean",
 	"max_runtime_seconds?": "number.integer >= 0",
 	"self_review?": "boolean",
+	"wake?": '"each" | "all"',
 	"+": "delete",
 });
 
@@ -158,6 +160,7 @@ function guardBatchAgent(schema: BaseType): BaseType {
 const taskSchemaBatch = guardBatchAgent(
 	type.raw({
 		context: "string",
+		"wake?": '"each" | "all"',
 		tasks: keepItemModelKey(taskItemSchemaIsolated).array(),
 		"+": "delete",
 	}),
@@ -165,6 +168,7 @@ const taskSchemaBatch = guardBatchAgent(
 const taskSchemaBatchNoIsolation = guardBatchAgent(
 	type.raw({
 		context: "string",
+		"wake?": '"each" | "all"',
 		tasks: keepItemModelKey(taskItemSchema).array(),
 		"+": "delete",
 	}),
@@ -223,11 +227,13 @@ function createTaskSchema(options: {
 				"isolated?": "boolean",
 				"max_runtime_seconds?": "number.integer >= 0",
 				"self_review?": "boolean",
+				"wake?": '"each" | "all"',
 				"+": "delete",
 			});
 			return guardBatchAgent(
 				type.raw({
 					context: "string",
+					"wake?": '"each" | "all"',
 					tasks: keepItemModelKey(item).array(),
 					"+": "delete",
 				}),
@@ -244,11 +250,13 @@ function createTaskSchema(options: {
 			...schemaFields,
 			...toolsField,
 			...gatedFields,
+			"wake?": '"each" | "all"',
 			"+": "delete",
 		});
 		return guardBatchAgent(
 			type.raw({
 				context: "string",
+				"wake?": '"each" | "all"',
 				tasks: keepItemModelKey(item).array(),
 				"+": "delete",
 			}),

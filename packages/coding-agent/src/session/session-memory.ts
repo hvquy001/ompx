@@ -50,8 +50,7 @@ export interface SessionMemoryHost {
 	setHindsightSessionState(state: HindsightSessionState | undefined): void;
 	getMnemopiSessionState(): MnemopiSessionState | undefined;
 	takeMnemopiSessionState(): MnemopiSessionState | undefined;
-
-	refreshBaseSystemPrompt(): Promise<void>;
+	proposeHeadRefresh(): Promise<void>;
 	replaceMemoryTools(tools: AgentTool[]): Promise<void>;
 }
 
@@ -212,7 +211,7 @@ export class SessionMemory {
 		const resetHindsight = this.#resetHindsightConversationTrackingIfHindsight();
 		const resetMnemopi = this.#resetMnemopiConversationTrackingIfMnemopi();
 		if (resetHindsight || resetMnemopi) {
-			await this.#host.refreshBaseSystemPrompt();
+			await this.#host.proposeHeadRefresh();
 		}
 	}
 
@@ -287,6 +286,14 @@ export class SessionMemory {
 		await request.done;
 	}
 
+	/**
+	 * Runs the session's initial backend start as a transition, so prompts and
+	 * disposal wait for the state it installs instead of racing it.
+	 */
+	start(work: () => Promise<void>): Promise<void> {
+		return this.#enqueueTransition(work);
+	}
+
 	/** Runs `work` after every earlier transition; its failure does not block later ones. */
 	#enqueueTransition<T>(work: () => Promise<T>): Promise<T> {
 		const transition = this.#memoryBackendTransition.then(work);
@@ -319,7 +326,7 @@ export class SessionMemory {
 			if (this.#host.isDisposed()) return;
 			await this.#refreshMemoryTools();
 			if (this.#host.isDisposed()) return;
-			await this.#host.refreshBaseSystemPrompt();
+			await this.#host.proposeHeadRefresh();
 		} catch (error) {
 			await this.#disposeMemoryBackendState(false);
 			if (!this.#host.isDisposed()) {

@@ -57,12 +57,8 @@ describe("buildSessionOptions system prompt inputs", () => {
 				Settings.isolated(),
 			);
 
-			if (typeof options.systemPrompt !== "function") throw new Error("Expected CLI system prompt resolver");
-			expect(await options.systemPrompt(["default system prompt", "default append prompt"])).toEqual([
-				"project system prompt",
-				"append prompt",
-				"default append prompt",
-			]);
+			expect(options.customSystemPrompt).toBe("project system prompt");
+			expect(options.appendSystemPrompt).toBe("append prompt");
 		} finally {
 			authStorage.close();
 		}
@@ -92,27 +88,6 @@ it("readPipedInput reads redirected stdin when Bun reports isTTY as undefined", 
 		expect(readText).toHaveBeenCalledTimes(1);
 	} finally {
 		Object.defineProperty(process.stdin, "isTTY", { value: originalIsTTY, configurable: true });
-	}
-});
-
-it("system prompt CLI resolution keeps a discovered SYSTEM_TEMPLATE.md raw unless a literal prompt overrides it", async () => {
-	const dir = await projectWith("SYSTEM_TEMPLATE.md", "Hello {{model}}");
-	const authStorage = await AuthStorage.create(":memory:");
-	const build = (args: string[]) =>
-		buildSessionOptions(
-			parseArgs(["--cwd", dir, ...args]),
-			[],
-			SessionManager.inMemory(),
-			new ModelRegistry(authStorage),
-			Settings.isolated(),
-		);
-	try {
-		const discovered = await build([]);
-		expect([discovered.systemPromptTemplate, discovered.customSystemPrompt]).toEqual(["Hello {{model}}", undefined]);
-		const literal = await build(["--system-prompt", "inline literal"]);
-		expect([literal.systemPromptTemplate, literal.customSystemPrompt]).toEqual([undefined, "inline literal"]);
-	} finally {
-		authStorage.close();
 	}
 });
 

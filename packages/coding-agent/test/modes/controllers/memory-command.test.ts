@@ -10,13 +10,12 @@ describe("CommandController /memory stats and /memory diagnose", () => {
 		["local", "/memory stats", "Memory stats is not available for the local backend."],
 	])("backend %p: %s warns %p", async (backend, command, warning) => {
 		const showWarning = vi.fn();
-		const ctx = {
+		const session = {
 			settings: Settings.isolated({ "memory.backend": backend }),
 			sessionManager: { getCwd: () => "/tmp/project" },
-			// Fork: CommandController registers itself per `ctx.session` (usage-panel refresh registry).
-			session: {},
-			showWarning,
-		} as unknown as InteractiveModeContext;
+		};
+		// Fork: CommandController registers itself per `ctx.session` (usage-panel refresh registry).
+		const ctx = { session, commandSession: () => session, showWarning } as unknown as InteractiveModeContext;
 		await new CommandController(ctx).handleMemoryCommand(command);
 		expect(showWarning).toHaveBeenCalledWith(warning);
 	});

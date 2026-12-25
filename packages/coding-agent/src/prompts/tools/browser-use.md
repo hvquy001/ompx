@@ -20,18 +20,18 @@ Visual browser control (OpenAI Computer Use style): screenshot-driven pointer an
 
 ## Action types (exact shapes — nothing else is accepted)
 
-| type | required fields | notes |
+|type|required fields|notes|
 |---|---|---|
-| `navigate` | `url` | same as top-level `url`, usable mid-sequence |
-| `click` | `x`, `y` | optional `button`: `left` (default) / `right` / `wheel` / `back` / `forward` |
-| `double_click` | `x`, `y` | |
-| `move` | `x`, `y` | hover only |
-| `drag` | `path: [{x,y}, {x,y}, …]` | mouse down at first point, up at last |
-| `scroll` | `x`, `y`, `scroll_x`, `scroll_y` | wheel deltas in pixels at pointer position; positive `scroll_y` scrolls down |
-| `keypress` | `keys: ["Enter"]` | Playwright key names; modifiers in the list are held while the other keys are pressed (`["Control","a"]`); aliases like `CTRL`, `CMD`, `ENTER`, `ESC` accepted |
-| `type` | `text` | types into the focused element; click the field first |
-| `wait` | — | pauses 500 ms; repeat for longer waits |
-| `screenshot` | — | capture without acting; optional `save: "<path>"` (relative to cwd) also writes the capture to disk — only for states needed as PR/MR or handoff evidence |
+|`navigate`|`url`|same as top-level `url`, usable mid-sequence|
+|`click`|`x`, `y`|optional `button`: `left` (default) / `right` / `wheel` / `back` / `forward`|
+|`double_click`|`x`, `y`||
+|`move`|`x`, `y`|hover only|
+|`drag`|`path: [{x,y}, {x,y}, …]`|mouse down at first point, up at last|
+|`scroll`|`x`, `y`, `scroll_x`, `scroll_y`|wheel deltas in pixels at pointer position; positive `scroll_y` scrolls down|
+|`keypress`|`keys: ["Enter"]`|Playwright key names; modifiers in the list are held while the other keys are pressed (`["Control","a"]`); aliases like `CTRL`, `CMD`, `ENTER`, `ESC` accepted|
+|`type`|`text`|types into the focused element; click the field first|
+|`wait`|—|pauses 500 ms; repeat for longer waits|
+|`screenshot`|—|capture without acting; optional `save: "<path>"` (relative to cwd) also writes the capture to disk — only for states needed as PR/MR or handoff evidence|
 
 An unsupported action or missing required field returns an error. Earlier actions in the call may already have executed before an error or timeout. Inspect a fresh screenshot before retrying; do not blindly repeat submissions or attribute tool failure to the application.
 

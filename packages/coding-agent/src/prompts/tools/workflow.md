@@ -15,7 +15,6 @@ Use this tool when the user explicitly asks to run/orchestrate/fan out a concret
 ## Script format
 
 Begin with a PURE LITERAL `export const meta = { name, description }` (optional `whenToUse`, `phases`), then the body using these globals:
-
 - `agent(prompt, opts?)` → subagent. Without `schema`, returns its final text (string). With `schema` (a JSON Schema object), the subagent is forced to return structured data and `agent()` returns the validated object. Returns `null` if skipped — filter with `.filter(Boolean)`. `opts`: `{ label, phase, schema, model, agentType }`.
 - `parallel(thunks)` → BARRIER. Awaits an array of `() => Promise` thunks. A throwing thunk resolves to `null` (never rejects). Use ONLY when you need all results together.
 - `pipeline(items, stage1, stage2, …)` → NO barrier. Each item flows through all stages independently. Each stage gets `(prevResult, originalItem, index)`. A throwing stage drops that item to `null`. This is the DEFAULT for multi-stage work.

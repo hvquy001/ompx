@@ -30,7 +30,7 @@ test("validates Meta keys against the models endpoint without running inference"
 });
 
 const META_BASE_URL = "https://api.meta.ai/v1";
-const META_MODEL_ID = "muse-spark-1.1";
+const META_MODEL_ID = "muse-spark-1.3";
 const META_CONTEXT_WINDOW = 1_048_576;
 const META_MAX_OUTPUT_TOKENS = 131_072;
 const META_COST = { input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0 } as const;

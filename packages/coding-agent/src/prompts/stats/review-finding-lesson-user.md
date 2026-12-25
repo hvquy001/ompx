@@ -3,7 +3,6 @@ Generate a durable repo learning lesson from this review finding.
 The final lesson must not be the raw review comment. Distill it into fields that prevent repeating the mistake.
 
 Review finding JSON:
-
 ```json
 {{finding_json}}
 ```

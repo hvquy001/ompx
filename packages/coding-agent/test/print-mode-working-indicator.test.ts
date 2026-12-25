@@ -8,6 +8,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/modes/print-mode";
 import type { PlanModeState } from "@oh-my-pi/pi-coding-agent/plan-mode/state";
 import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { TextOutputSink } from "@oh-my-pi/pi-coding-agent/session/turn-recovery";
 import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "@oh-my-pi/pi-coding-agent/session/credential-disabled-notice";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { PlanProposalHandler } from "@oh-my-pi/pi-coding-agent/tools/resolve";
@@ -31,7 +32,7 @@ function createDelayedSession(
 	const modeChanges: Array<{ mode: string; data?: Record<string, unknown> }> = [];
 	let planProposalHandler: PlanProposalHandler | undefined;
 	let subscriber: ((event: AgentSessionEvent) => void) | undefined;
-	let textOutputCommitted = true;
+	let textOutput: TextOutputSink = "committed";
 	const session = fakePrintSession({
 		sessionManager: {
 			getHeader: () => undefined,
@@ -74,8 +75,8 @@ function createDelayedSession(
 		markPlanInternalAbortPending: () => {},
 		clearPlanInternalAbortPending: () => {},
 		abort: async () => {},
-		setTextOutputCommitted: (committed: boolean) => {
-			textOutputCommitted = committed;
+		setTextOutput: (sink: TextOutputSink) => {
+			textOutput = sink;
 		},
 		subscribe: (listener: (event: AgentSessionEvent) => void) => {
 			subscriber = listener;
@@ -104,7 +105,7 @@ function createDelayedSession(
 		planModeAtPrompt: () => planModeAtPrompt,
 		modeChanges,
 		planProposalHandler: () => planProposalHandler,
-		textOutputCommitted: () => textOutputCommitted,
+		textOutput: () => textOutput,
 		emit: (event: AgentSessionEvent) => subscriber?.(event),
 	};
 }
@@ -181,11 +182,11 @@ describe("print mode working indicator", () => {
 		await runDelayed(delayed, { mode: "text", messages: ["follow-up"] }, () => {
 			expect(stdio.err()).toBe("Working...\n");
 			expect(stdio.out()).toBe("");
-			expect(delayed.textOutputCommitted()).toBe(false);
+			expect(delayed.textOutput()).toBe("buffered");
 		});
 		expect(stdio.err()).toBe("Working...\n");
 		expect(stdio.out()).toContain("final answer\n");
-		expect(delayed.textOutputCommitted()).toBe(true);
+		expect(delayed.textOutput()).toBe("committed");
 	});
 
 	it("prints every assistant text of the current turn in order, not only the last message", async () => {
@@ -202,7 +203,7 @@ describe("print mode working indicator", () => {
 		const delayed = createDelayedSession("json answer");
 		await runDelayed(delayed, { mode: "json" }, () => {
 			expect(stdio.err()).toBe("");
-			expect(delayed.textOutputCommitted()).toBe(true);
+			expect(delayed.textOutput()).toBe("discardable");
 		});
 	});
 

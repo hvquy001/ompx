@@ -519,7 +519,7 @@ describe("AuthStorage credential block persistence", () => {
 			expect(migratedStore.tryAcquireCredentialRefreshLease(1, "test-owner", legacyLeaseExpiresAt + 3_600_000)).toBe(
 				false,
 			);
-			expect(readAuthSchemaVersion(dbPath)).toBe(8);
+			expect(readAuthSchemaVersion(dbPath)).toBe(9);
 			expect(tableExists(dbPath, "auth_credential_refresh_leases")).toBe(true);
 		} finally {
 			migratedStore.close();

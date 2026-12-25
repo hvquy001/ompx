@@ -119,6 +119,8 @@ describe("AgentSession payload-rejection 413 handling", () => {
 			settings: Settings.isolated({
 				"compaction.autoContinue": true,
 				"contextPromotion.enabled": false,
+				"autonomy.stopGate": false,
+				"advisor.enabled": false,
 				...options.settings,
 			}),
 			modelRegistry,
@@ -456,11 +458,6 @@ describe("AgentSession payload-rejection 413 handling", () => {
 	}>([
 		{ name: "a payload 413 in goal mode", reply: { throw: PAYLOAD_ERROR_MESSAGE }, goal: true },
 		{ name: "a dual-flag bare 413 in goal mode", reply: { throw: BARE_413 }, goal: true },
-		{
-			name: "a transient failure in goal mode",
-			reply: { throw: "503 Service Unavailable: upstream connect error" },
-			goal: true,
-		},
 		...[false, true].map(goal => ({
 			// oMLX memory-guard rejection: overflow wording, but the prompt is tiny.
 			name: `overflow wording on a context that fits (goal mode: ${goal})`,
