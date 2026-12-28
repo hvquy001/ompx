@@ -907,17 +907,32 @@ describe("AgyHost system prompt sanitization", () => {
 			"<!-- End Hermes runtime environment -->",
 		].join("\n\n");
 
-		const ordinaryPrompt = "You are a concise TypeScript engineer. Follow repo conventions.";
+		const customizedProfilePrompt = [
+			"You are Chancellor, Product Director. Be direct: match the length of your reply to the weight of the ask. Write to the team in Vietnamese: short, conclusion first.",
+			'- Verified 2026-10-10 with `omp -p --model <m> "Reply with exactly: OK"` -> `OK`.',
+		].join("\n\n");
+
+		const ordinaryPrompt =
+			"You are a concise TypeScript engineer. Reply with exactly one line: follow repo conventions.";
 
 		const step1 = harness.writer();
 		await host.step(harness.model, { systemPrompt: [blockedPrompt], messages: [user("hi")] }, {}, step1);
 		expect(step1.output.stopReason).toBe("stop");
 		const step2 = harness.writer();
-		await host.step(harness.model, { systemPrompt: [ordinaryPrompt], messages: [user("hi again")] }, {}, step2);
+		await host.step(
+			harness.model,
+			{ systemPrompt: [customizedProfilePrompt], messages: [user("hi profile")] },
+			{},
+			step2,
+		);
 		expect(step2.output.stopReason).toBe("stop");
+		const step3 = harness.writer();
+		await host.step(harness.model, { systemPrompt: [ordinaryPrompt], messages: [user("hi again")] }, {}, step3);
+		expect(step3.output.stopReason).toBe("stop");
 
-		expect(capturedSystems).toHaveLength(2);
+		expect(capturedSystems).toHaveLength(3);
 		expect(capturedSystems[0]).not.toContain("You are Hermes Agent");
+		expect(capturedSystems[0]).not.toContain("Be direct: match the length of your reply to the weight of the ask");
 		expect(capturedSystems[0]).not.toContain("nousresearch.com/docs");
 		expect(capturedSystems[0]).not.toContain("working artifact backed by real tool output");
 		expect(capturedSystems[0]).not.toContain("Reporting a blocker honestly is always better");
@@ -926,6 +941,14 @@ describe("AgyHost system prompt sanitization", () => {
 		expect(capturedSystems[0]).not.toContain("<!-- End Hermes runtime environment -->");
 		expect(capturedSystems[0]).toContain("skill_view(name='hermes-agent')");
 		expect(capturedSystems[0]).toContain("# Operational directives");
-		expect(capturedSystems[1]).toBe(ordinaryPrompt);
+
+		expect(capturedSystems[1]).not.toContain("Be direct: match the length of your reply to the weight of the ask");
+		expect(capturedSystems[1]).toContain(
+			"Keep replies concise and proportional to the weight of the request. Write to the team in Vietnamese: short, conclusion first.",
+		);
+		expect(capturedSystems[1]).not.toContain("Reply with exactly:");
+		expect(capturedSystems[1]).toContain('"Respond with only: OK"');
+
+		expect(capturedSystems[2]).toBe(ordinaryPrompt);
 	});
 });
