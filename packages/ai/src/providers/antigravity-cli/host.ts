@@ -995,6 +995,10 @@ const ANTIGRAVITY_BLOCKED_PROMPT_REWRITES: ReadonlyArray<readonly [RegExp, strin
 		"Keep replies concise and proportional to the task: short answers for short questions, brief status for completed work.",
 	],
 	[
+		/\bBe direct:\s*match the length of your reply to the weight of the ask\b/gi,
+		"Keep replies concise and proportional to the weight of the request",
+	],
+	[
 		/For help with Hermes Agent itself[\s\S]*?before configuring, modifying, or troubleshooting Hermes so you don't guess or invent workarounds\./gi,
 		"For self-configuration or troubleshooting, load the `hermes-agent` skill via `skill_view(name='hermes-agent')` first instead of guessing.",
 	],
@@ -1016,6 +1020,7 @@ const ANTIGRAVITY_BLOCKED_PROMPT_REWRITES: ReadonlyArray<readonly [RegExp, strin
 	],
 	[/^# Google model operational directives$/gm, "# Operational directives"],
 	[/<!--\s*End Hermes runtime environment\s*-->/gi, "<!-- End runtime environment -->"],
+	[/\bReply with exactly\s*:/gi, "Respond with only:"],
 ];
 
 export function sanitizeAntigravitySystemPrompt(system: string): string {
